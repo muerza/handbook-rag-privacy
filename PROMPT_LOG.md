@@ -42,6 +42,7 @@ Note on SSN-shaped values. Every SSN-shaped value in this repo is a synthetic te
 | 11 | Delivery | Log, README, demo script, clean-clone test | Entries 9 and 10 restored after my stale-copy edit; README and 8-scene demo; Quickstart passes in a clean clone |
 | 12 | Delivery | Note on test values, accept the drafts | Note corrected before writing (one test value uses area 123); both drafts accepted with my changes |
 | 13 | Demo | Hide the onnxruntime telemetry warning | Fix did not work (the warning fires at import); reverted inside the 5-minute limit; README line only |
+| 14 | Delivery | Demo video, last TODO, final review | Video 56.7 MB, stopped; compressed to 11.6 MB, same length; 0 open markers, tests green, nothing sensitive found |
 
 ## Entry 0: Planning (summary)
 
@@ -1302,6 +1303,55 @@ One commit with this entry, the note and the accepted drafts. No push. Still mar
 **Result**
 
 One commit: the README line and this entry. The warning stays in the demo.
+
+---
+
+## Entry 14: Demo video and final review
+
+- Time: 2026-12-02
+- Tool: Orca, Claude Code main session; ffmpeg 8.0.1 (already installed)
+- Agent: orchestrator
+- Phase: Delivery
+- Spec section: 9
+
+**Prompt 1 (verbatim)**
+
+> Ya puse el video en la carpeta demo/. Debe llamarse demo.mp4; si tiene otro nombre, renómbralo.
+> - Dime cuánto pesa. Si pesa más de 50 MB, detente y avísame antes de hacer commit.
+> - Pon la liga al video en README.md, que es el último TODO.
+> - Revisión final: cero TODO(Fer) y cero GUIA en todo el repo, tests en verde y árbol limpio.
+> - Revisa que no vaya nada sensible: sin .env, sin tokens, sin llaves y sin nombres de mis otros proyectos.
+> Commit, registra el prompt y detente. Sin push.
+
+**Prompt 2 (verbatim)**
+
+> Opción 1: comprime con ffmpeg.
+> - 1280 de ancho, calidad suficiente para que el texto de la terminal se lea.
+> - Quita la pista de audio.
+> - Guarda el original fuera del repo y deja solo la versión comprimida como demo/demo.mp4.
+> - Dime el peso final y confirma que dura lo mismo.
+> Después sigue con lo anterior: liga en el README, revisión final (TODO, GUIA, tests, árbol limpio y nada sensible), registra el prompt y haz commit. Sin push.
+
+**What the AI did**
+
+1. The file was already named `demo/demo.mp4`: 56,701,114 bytes (56.7 MB), 61.4 s, 1734×1558, H.264 with an AAC audio track. Over my 50 MB limit, so the orchestrator stopped before any commit and gave three options: compress with ffmpeg, Git LFS, or host the video outside the repo. I chose compression.
+2. The original was moved out of the repo, to my Videos folder. The compressed copy: `scale=1280:-2` (lanczos), libx264 `-preset slow -crf 22 -tune stillimage`, `yuv420p`, no audio (`-an`), `+faststart`.
+3. Result: 11,575,480 bytes (11.6 MB), 1280×1150, video only. Duration 61.433 s, the same as the original. The orchestrator extracted one frame at 45 s and looked at it: the terminal text and `[REDACTED-SSN]` are readable.
+4. README Demo section: the TODO replaced by a link to `demo/demo.mp4`. `demo/README.md` still said "the demo video goes here"; it now describes the video and the script.
+5. Final review:
+   - Markers: no open `TODO(Fer)` or GUIA comment is left. `grep` still finds the words in the SPEC 9 checklist line that names them, and in this log where my verbatim prompts or past entries mention them.
+   - Tests: see Result.
+   - Secrets: no tracked `.env`, only `.env.example` from the scaffold (`.gitignore` ignores `.env`). The orchestrator did not open it, because reading it was denied earlier. No token or key patterns (OpenAI, GitHub, AWS, Hugging Face, Slack, private keys, `api_key=` with a value) in any other tracked file.
+   - Names of my other projects: none found.
+   - Personal paths: 12 lines of this log contain the repo path or the session's temporary folder, all inside briefs quoted verbatim. No tokens in them. Left as written.
+
+**What was wrong**
+
+- Nothing new broke. The SPEC 9 "Definition of done" checklist is still unticked; ticking it is my call.
+
+**Result**
+
+Commits: the compressed video with the README link, `demo/README.md`, and this entry. No push.
 
 ---
 
