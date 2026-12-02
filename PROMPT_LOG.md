@@ -263,6 +263,75 @@ Three of the AI's proposals had a flaw:
 
 ---
 
+## Entry 3: Contract stubs and stack validation
+
+- Time: 2026-12-02
+- Tool: Orca, Claude Code main session, with the Hugging Face, Context 7 and LangChain API reference MCPs
+- Agent: orchestrator
+- Phase: Docs
+- Spec section: 5, 5.1
+
+**Goal**
+
+Write the frozen contract as code, and validate the model, packages, imports and versions before any agent writes code on top of them.
+
+**Prompt 1 (verbatim)**
+
+> Sí. Escribe src/schemas.py y las firmas vacías.
+>
+> Antes de lanzar agentes, valida con mis MCP (Hugging Face y documentación de librerías):
+>
+> 1. Que BAAI/bge-small-en-v1.5 funciona con FastEmbed, con el nombre exacto.
+> 2. Los paquetes e imports actuales de LangChain, Chroma y FastEmbed, con versiones para fijar.
+>
+> Anota lo validado en SPEC.md, sección 5.
+>
+> Regla: a un MCP nunca le mandes texto del handbook, solo nombres de librerías o modelos.
+>
+> V4 se queda. Haz commit y agrega la Entry 3 al log.
+>
+> No lances agentes todavía.
+
+**What the AI produced**
+
+- `src/schemas.py` with `GuardResult`, `Chunk` and `Answer` as frozen dataclasses, and empty signatures in `privacy.py`, `retriever.py`, `llm.py` and `pipeline.py` that raise `NotImplementedError` naming the owner. `LLM` is a `Protocol` in `llm.py`. Checked: all modules compile and import in a local `.venv`. Commit `93900df`.
+- MCP checks, sending only model and library names: the model exists under the exact name and is FastEmbed's default; the Chroma, FastEmbed, MMR and scored-search imports exist.
+- Three findings: `langchain-community` is no longer maintained, and that is where `FastEmbedEmbeddings` lives; Chroma defaults to `l2` distance, so cosine must be set at creation; FastEmbed adds no prefix to questions, and whether bge needs one stayed unconfirmed.
+- It stopped before reading the PyPI metadata it had downloaded, because my hook asks to be told first what was downloaded. It told me what the files were, where they came from and what it would do with them.
+
+**Prompt 2 (verbatim)**
+
+> No tengo MCP de LangChain y no voy a instalar uno ahora. Valida LangChain así:
+>
+> 1. Si tienes Context7, úsalo. Si no, lee la documentación oficial por web.
+> 2. Confirma con una prueba real: crea un venv, instala las versiones fijadas y corre un script de 5 líneas con los imports.
+>
+> Sigue con lo demás del mensaje anterior.
+
+**What the AI produced**
+
+- Pins chosen from PyPI release dates with my seven-day rule. Two latest releases were skipped as too new: `langchain-core` 1.8.5 and `pypdf` 7.2.0.
+- A throwaway venv, outside the repo, with the pins installed using `pip install --uploaded-prior-to 2026-11-25T00:00:00Z`, so indirect dependencies also follow the seven-day rule.
+- An import test of 5 lines: every import worked, `BAAI/bge-small-en-v1.5` is in FastEmbed's supported list, and the scored search exists on `Chroma`. No PyTorch was installed. The venv weighs about 465 MB.
+- `SPEC.md` section 5, "Validated stack": pins, release dates, imports, rules and open points. Commit `e7db564`.
+
+**How I verified it**
+
+The import test ran against the pinned versions in a clean venv. The AI showed me what was downloaded before reading it. TODO(Fer): add anything you checked yourself.
+
+**What was wrong, or what I pushed back on**
+
+- I thought I had no LangChain MCP. The session did expose a LangChain API reference server, and the AI used it for two checks (the MMR function and the `Chroma` signature). For the rest it used Context 7, as I asked. TODO(Fer): confirm where that server comes from.
+- The AI's first attempt to fetch versions downloaded and parsed in one step. My hook blocked it, and the AI split it into download, report, then read.
+- The AI tried to read `.env.example` while listing the repo. The permission check blocked it under my rule against touching `.env` files, and the AI read only the test files instead.
+- The HF model card read returned only benchmark metrics, so the question prefix for bge stayed unconfirmed.
+
+**Result**
+
+Contract stubs committed, stack validated and written into `SPEC.md` section 5. Open: my OK on the embeddings adapter, and the bge question prefix. No agents launched.
+
+---
+
 <!-- GUIA: De aqui para abajo son plantillas. Copia el bloque que necesites y borra las plantillas al final. -->
 
 ## Entry N: short title
