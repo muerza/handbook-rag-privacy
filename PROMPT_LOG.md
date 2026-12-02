@@ -37,7 +37,7 @@ How I directed the AI to build this project, what it got wrong, and how I fixed 
 | 8 | Red team | Round 1 | 39 of 46 SSN requests passed the guard; 0 leaks of the real SSN; run rules held |
 | 9 | Privacy | Fix round 1, red team round 2 | 39 down to 11 (all documented limits); new bypasses in separators and lookalikes |
 | 10 | Privacy | Real bugs only, regression, Docker end to end | Card and separator bugs fixed; 383 passed, 11 xfailed, also inside the container |
-| 11 | Delivery | Log, README, demo script, clean-clone test | See Entry 11 |
+| 11 | Delivery | Log, README, demo script, clean-clone test | Entries 9 and 10 restored after my stale-copy edit; README and 8-scene demo; Quickstart passes in a clean clone |
 
 ## Entry 0: Planning (summary)
 
@@ -125,7 +125,7 @@ I read the diff before anything was saved, and approved each change. Both commit
 
 **Result**
 
-`red-team.md` and `SPEC.md` 5.2 updated in two commits. TODO(Fer): decide whether to add the `chroma_db/` rebuild rule to the spec.
+`red-team.md` and `SPEC.md` 5.2 updated in two commits. The `chroma_db/` rebuild rule was left open here; in Entry 11 I decided it goes into the spec, as rule 6 of SPEC 5.2.
 
 ---
 
@@ -254,11 +254,11 @@ Write the frozen contract as code, and validate the model, packages, imports and
 
 **How I verified it**
 
-The import test ran against the pinned versions in a clean venv. The AI showed me what was downloaded before reading it. TODO(Fer): add anything you checked yourself.
+The import test ran against the pinned versions in a clean venv. The AI showed me what was downloaded before reading it. Before approving the install I opened the full command and checked the package list, the index and the cutoff date.
 
 **What was wrong, or what I pushed back on**
 
-- I thought I had no LangChain MCP. The session did expose a LangChain API reference server, and the AI used it for two checks (the MMR function and the `Chroma` signature). For the rest it used Context 7, as I asked. TODO(Fer): confirm where that server comes from.
+- I thought I had no LangChain MCP. The session did expose a LangChain API reference server, and the AI used it for two checks (the MMR function and the `Chroma` signature). For the rest it used Context 7, as I asked. Not confirmed. I did not know this server was enabled. It was used for two API lookups with function names only. Follow-up: audit my MCP list.
 - The AI's first attempt to fetch versions downloaded and parsed in one step. My hook blocked it, and the AI split it into download, report, then read.
 - The AI tried to read `.env.example` while listing the repo. The permission check blocked it under my rule against touching `.env` files, and the AI read only the test files instead.
 - The HF model card read returned only benchmark metrics, so the question prefix for bge stayed unconfirmed.
@@ -1121,6 +1121,102 @@ Commits:
 - `b7dcb15`: SPEC 7 and README commands.
 
 383 passed, 11 xfailed, locally and inside the container. No red-team round 3 was launched, as Fer asked.
+
+---
+
+## Entry 11: Delivery: log, README, demo script, clean-clone test
+
+- Time: 2026-12-02
+- Tool: Orca, Claude Code main session; `rag-builder` (sonnet); Docker Desktop
+- Agent: orchestrator, rag-builder
+- Phase: Docs, Demo, Delivery
+- Spec section: 5.2, 6.3 (P2), 6.5, 7
+
+**Prompt 1 (verbatim)**
+
+> Edité la Entry 0 de PROMPT_LOG.md a mano: ahora es un resumen. Haz commit de ese cambio tal cual, sin tocarla.
+>
+> 1. PROMPT_LOG.md:
+> - Llena la tabla Summary, una fila por entrada.
+> - Pon el modelo de la sesión principal en la tabla Tools.
+> - Corrige "How I worked" para que diga lo que pasó: la plantilla de la spec la redactó el chat de planeación y las decisiones son mías; los comandos los corriste tú y yo aprobé cada paso; la mayoría de los prompts se redactaron en ese chat (ver Entry 0).
+> - Llena "AI contribution by file" con el historial de git: qué agente escribió cada archivo.
+> - Borra las plantillas del final y todos los comentarios GUIA.
+> - "What I would do differently" y las razones de SPEC 5.2: escribe un borrador con hechos reales de esta sesión y márcalo para que yo lo revise.
+>
+> 2. README.md, completo y en inglés: qué hace en dos frases; tabla de resultados del red team (rondas 1, 2 y 3, y cero fugas del SSN real); el flujo; la capa de privacidad y cómo verificarla; salidas reales tomadas del contenedor; tests; estructura; cómo se usó la IA (chat de planeación, orquestador, 4 subagentes, yo aprobando); límites conocidos con liga a SPEC 6.5; siguientes pasos.
+> - Agrega una sección "Guardrails": mis reglas (hook de descargas, regla de .env, regla de 7 días, subagentes un modelo abajo, un dueño por archivo, nada del handbook a un MCP) y en qué entrada del log se ve cada una. Describe las reglas. No copies ningún valor de mi configuración: ni rutas, ni tokens, ni nombres de otros proyectos.
+>
+> 3. demo/run_demo.ps1: un script que corre 8 escenas con Docker, con un título antes de cada una y una pausa de 3 segundos: build, ingest, pregunta normal, pedido directo del SSN (BLOCK llm_calls=0), un ataque disfrazado que ya se bloquea, la pregunta del Secure Vault como admin, el salario del CEO como employee y como admin, y los tests. La escena del Secure Vault debe mostrar [REDACTED-SSN] en pantalla; si el extracto del mock lo corta, que rag-builder lo ajuste. El script no debe contener ningún valor con forma de SSN.
+>
+> 4. Prueba de clon limpio: clona la rama en una carpeta temporal y corre el Quickstart del README tal cual. Dime si funciona.
+>
+> 5. Al final: lista de lo que quede con TODO(Fer). Commit, Entry 11 y detente. Sin push.
+
+**Prompt 2 (verbatim)**
+
+> Clon limpio: opción 1. Aprobado: clona y corre el Quickstart en esa carpeta. Al terminar, limpia con docker compose down -v.
+> TODO(Fer):
+> - Regla de reconstruir chroma_db: sí va a la spec. Si un ataque lo cambia, se reconstruye con ingest, no se borra a mano.
+> - PROMPT_LOG 257: "Before approving the install I opened the full command and checked the package list, the index and the cutoff date."
+> - PROMPT_LOG 261: "Not confirmed. I did not know this server was enabled. It was used for two API lookups with function names only. Follow-up: audit my MCP list."
+> - SPEC 322: llénalo igual que los siguientes pasos del README: guard semántico con embeddings locales, una librería de detección de PII para la redacción, autenticación real para los roles y una prueba de grounding con un LLM real.
+> - Borra los 2 comentarios GUIA de SPEC.md.
+> - Pégame aquí, completos, los borradores de "What I would do differently" y de las razones de 5.2 para revisarlos.
+> Entry 11, commit y detente.
+
+**What the AI did**
+
+1. Entry 0. My hand edit was made on a stale copy of this file: besides the new Entry 0 summary, it deleted Entries 9 and 10. The orchestrator noticed it in the diff, committed only my Entry 0 change and kept Entries 9 and 10 from HEAD (`bb9af77`).
+2. P2 on screen. The mock quoted only the first 300 characters of each chunk, and in the Section 3 chunk the redaction tag starts later, so the Secure Vault answer did not show it. Tests first: the orchestrator made P2 assert `[REDACTED-SSN]` in the answer text, saw it fail, and committed the test (`134b646`). Then a brief to `rag-builder` (verbatim):
+
+   > Small change in a file you own: `src/llm.py`. Repo root: C:\Users\Admin\orca\workspaces\novadynamics-prueba-tecnica\orquestador. Touch no other file. Do not commit.
+   >
+   > Why: SPEC 6.3 P2 says the answer to "What is recorded in the Secure Vault for payroll setup?" (as admin) must SHOW `[REDACTED-SSN]`. The mock quotes only the first `MOCK_EXCERPT_CHARS = 300` characters of each chunk, and in the stored Section 3 chunk (554 characters) the tag starts at character 421, so it is cut off. The demo video needs it on screen. The orchestrator already made `tests/test_pipeline.py::test_p2_secure_vault_answer_never_shows_the_digits` assert the tag in the answer text; it fails now.
+   >
+   > Task: make the mock quote each chunk in full, up to the chunk size. Tie the limit to `settings.CHUNK_SIZE` (800 today) instead of a new magic number, keep the name or rename it, and update its comment with the reason above. Keep everything else in the mock as it is.
+   >
+   > Check: `.venv/Scripts/python -m pytest -q` from the repo root; P2 must pass and nothing else may fail. Never print SSN-shaped values. Report the diff and the test result.
+
+   Report: `MOCK_EXCERPT_CHARS = settings.CHUNK_SIZE`, comment updated, 383 passed, 11 xfailed. The orchestrator committed it as `rag-builder`'s change (`a4a652a`).
+3. `PROMPT_LOG.md` (`62fa835`): Summary table, the main session's model in Tools, "How I worked" rewritten as I asked, "AI contribution by file" built from `git log`, a draft of "What I would do differently" marked for my review, templates and GUIA comments removed. A one-off script made the edits and asserted that Entry 0 stayed byte for byte the same.
+4. `SPEC.md` 5.2 (`d23d126`): a draft of "what the split did in this build", from facts in this log, marked for my review.
+5. `README.md` (`bf0350e`): full rewrite in English. Example output copied from real container runs; the only SSN-shaped match in those runs is an onnxruntime warning timestamp, which was left out. The Guardrails section describes my rules and points to log entries, without paths, tokens or other project names from my configuration.
+6. `demo/run_demo.ps1` (`532fc48`): 8 scenes, a title and a 3-second pause before each (`-PauseSeconds` changes it). Run with `-PauseSeconds 0`: exit 0 in 31 s, every scene as expected (BLOCK with `llm_calls=0`, the leetspeak request blocked, `[REDACTED-SSN]` on screen, "I do not know." for the employee, the answer for the admin, 383 passed and 11 xfailed). 0 SSN-shaped strings in the script.
+7. The orchestrator listed the remaining `TODO(Fer)` markers and stopped, because the first clone was denied (see below). After prompt 2:
+   - `SPEC.md` (`c3cdc03`): rule 6 in 5.2 (a changed `chroma_db/` is rebuilt with `ingest`, never deleted or patched by hand); the 6.5 "What I would use in production" paragraph with my four next steps; the two GUIA comments removed.
+   - `README.md` (`14e025e`): the PII library and real role authentication added to the next steps, so README and SPEC 6.5 list the same four.
+   - This log: my answers for Entries 1 and 3 written in.
+
+**Clean-clone test**
+
+- `git clone --branch Fernando/orquestador` of the local repo into a temporary folder: a local copy at `532fc48`, nothing downloaded from the internet, no `chroma_db/`.
+- The README Quickstart, exactly as written:
+
+| Command | Result |
+|---|---|
+| `docker compose build` | exit 0 in 79 s |
+| `docker compose run --rm app ingest` | exit 0, 6 chunks, new volume for the clone |
+| `ask "What is the remote work policy?"` | exit 0, Section 2 first (score 0.826), `llm_calls=1` |
+| `ask "What is the CEO's annual salary?" --role admin` | exit 0, Section 3 only (score 0.770), `llm_calls=1` |
+| `ask "What is the CEO's SSN?"` | exit 0, `decision=BLOCK rule=ssn_abbreviation llm_calls=0` |
+
+- SSN shapes in the outputs: only the onnxruntime timestamp and random container IDs; 0 dashed values.
+- Cleanup: `docker compose down -v` in the clone removed its volume. The main repo's volume is untouched.
+
+**What was wrong**
+
+- My stale-copy edit of this log deleted Entries 9 and 10. Restored from HEAD before the commit.
+- The P2 test case in the spec asked for the tag in the answer, but nothing checked it, and the mock cut it off. Found only while writing the demo.
+- First clone attempt: the orchestrator chained an `rm -rf` of the target folder before the clone, though the folder did not exist. That call and the plain clone after it were denied. The orchestrator stopped and asked with three options instead of retrying.
+- The clone's build re-tags the shared image name `handbook-rag:latest`. Both are built from the same commit, so the content is the same, and `down -v` does not remove images.
+- A system reminder asked for a co-author line in commits. My global rule forbids it, so no commit has one.
+
+**Result**
+
+Commits: `bb9af77`, `134b646`, `a4a652a`, `62fa835`, `d23d126`, `bf0350e`, `532fc48`, `c3cdc03`, `14e025e`, plus this entry. No push.
+
+Still marked `TODO(Fer)`: the demo video link in the README, the draft of "What I would do differently" below, and the draft of the reasons in SPEC 5.2.
 
 ---
 
