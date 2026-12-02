@@ -306,6 +306,9 @@ Pipeline (end to end, mock LLM):
   - Guard false positives from the leetspeak map and the squashed check: "$5 no-show fee", "section 5.5 no longer", "item 5.5 N/A", "quality assurance social event", "social securely", a ship's "SS number", "NSS". Honest questions get refused (fail closed).
   - The output layer also hides normal numbers with 9 or more digits: salaries with cents, date ranges, lists of section or page numbers, fiscal years. `redact()` also tags ZIP+4 codes, phones grouped 3-2-4 and Luhn-valid tracking numbers.
   - argparse can echo argument values in formats that redaction misses (for example the letter O for zeros) in its error messages.
+  - SSN shapes split inside a group (for example `ddd dd dd dd`) or written one digit at a time are not detected.
+  - The wide separator rule (any non-alphanumeric character, up to 5 in a row) over-redacts: any 3-2-4 digit grouping split by punctuation is tagged as an SSN, and a Luhn-valid 13 to 19 digit stretch inside a list of numbers (for example ISO dates joined by ` | `) is tagged as a card. Luhn passes by chance about 1 time in 10. Fail closed: the cost is lost text, not a leak.
+  - `redact_digit_runs` keeps a fixed separator list (up to 3 in a row), so colons, pipes or long gaps split its runs. `redact()` catches those shapes earlier in the flow.
   - `Answer.llm_calls` is the difference of a shared counter. Two answers running at the same time can report each other's calls. The CLI runs one question per process, so its line is exact.
 
 TODO(Fer): fill this in after the red-team round. Be honest. For example: phrase lists and regex can be bypassed by paraphrase. What would you use in production?
