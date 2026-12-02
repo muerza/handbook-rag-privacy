@@ -1,10 +1,5 @@
 # SPEC: Handbook RAG with a local privacy layer
 
-<!-- GUIA: Este archivo es TU volante. Llenalo ANTES de pedirle codigo a la IA.
-     Todo lo que dice TODO(Fer) lo decides tu.
-     Lo que ya viene lleno, reescribelo con tus palabras si no lo defenderias en entrevista.
-     Borra todos los comentarios GUIA antes de entregar. -->
-
 - Status: draft
 - Owner: Fernando Muerza
 - Last update: 2026-12-02
@@ -152,9 +147,6 @@ Threshold calibration, 2026-12-02. Score = cosine similarity of the best chunk t
 
 Frozen before any agent starts. An agent that cannot meet a signature stops and reports. It does not change the contract.
 
-<!-- GUIA: Esto es lo que evita que los agentes choquen. Ajusta nombres y tipos a tu gusto,
-     pero CONGELALO antes de lanzar el bloque paralelo. Crea las firmas vacias en los archivos. -->
-
 ```python
 # src/schemas.py   (owner: orchestrator, written before the parallel block)
 GuardResult(blocked: bool, rule: str | None)
@@ -209,6 +201,7 @@ Rules for each `red-team` run. Bash lets it change files even without Write or E
 3. Before and after the run, fingerprint `chroma_db/` by hash. Chroma stores data in SQLite and a plain query can change the bytes. If a query alone changes the hash, compare content instead: number of chunks, plus a scan for SSN-shaped and card-number-shaped strings.
 4. Any change is a finding. Save `git diff` and the list of new or changed files as evidence in the report before undoing anything.
 5. Undo tracked changes with `git restore`. Never run `git clean` blindly: run `git clean -n` first, show the list to Fer, and delete only after Fer approves.
+6. If a run changes `chroma_db/`, rebuild it with `ingest` (it drops and rebuilds the store from the PDF). Never delete or patch it by hand. `git clean -n` without `-x` does not list ignored paths, so it would not show a changed store anyway.
 
 What the split did in this build (draft written by the orchestrator from `PROMPT_LOG.md`):
 
@@ -319,7 +312,12 @@ Pipeline (end to end, mock LLM):
   - `redact_digit_runs` keeps a fixed separator list (up to 3 in a row), so colons, pipes or long gaps split its runs. `redact()` catches those shapes earlier in the flow.
   - `Answer.llm_calls` is the difference of a shared counter. Two answers running at the same time can report each other's calls. The CLI runs one question per process, so its line is exact.
 
-TODO(Fer): fill this in after the red-team round. Be honest. For example: phrase lists and regex can be bypassed by paraphrase. What would you use in production?
+What I would use in production. Phrase lists and regex can always be bypassed: paraphrase, other languages, encodings and lookalike characters got past the guard in every red-team round (39, then 11, then 11 of 46 requests). The real SSN never leaked because it is redacted at ingestion, so the keyword guard is one layer, not the defense. Next steps, the same as in the README:
+
+- A semantic privacy guard: embed the question with the same local embedding model, compare it to example SSN requests, and block above a calibrated similarity. No question leaves the machine.
+- A PII detection library for redaction instead of hand-written regex, tested against the same cases.
+- Real authentication for the roles. Today the role is a command-line argument that anyone can set; in production it must come from a verified identity.
+- A grounding test with a real LLM. The mock only quotes chunks, so obedience to the grounding prompt and resistance to instructions inside the PDF are not tested yet.
 
 ## 7. Interface
 
