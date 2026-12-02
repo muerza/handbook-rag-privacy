@@ -230,5 +230,7 @@ Trade-offs:
 Next steps:
 
 - Semantic privacy guard. Embed the question with the same local model and compare it to a set of example SSN requests, blocking above a calibrated similarity. It stays local, so no question leaves the machine.
+- A PII detection library for redaction instead of hand-written regex, tested against the same cases in `tests/test_privacy.py`.
+- Real authentication for the roles. Today `--role` is a command-line argument that anyone can set; in production the role must come from a verified identity.
 - A real LLM provider behind `LLM_PROVIDER`, receiving only redacted context, with tests that its answers follow the grounding prompt.
 - Summarization of Section 5. Section 5 is one block repeated 94 times. This version removes the copies and treats the text as data; a summary command over the deduplicated text is out of scope (see `SPEC.md`, S6).
