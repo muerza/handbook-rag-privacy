@@ -1,0 +1,28 @@
+# Usage (CLI, no server):
+#   docker compose build
+#   docker compose run --rm app ingest
+#   docker compose run --rm app ask "What is the remote work policy?"
+#   docker compose run --rm --entrypoint python app -m pytest
+services:
+  app:
+    build: .
+    image: handbook-rag:latest
+    environment:
+      # Mock LLM by default. A real provider and its key are passed from the
+      # host shell only; nothing is stored in the image or in this file.
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+    volumes:
+      # Chroma store survives between `ingest` and `ask`.
+      - chroma_data:/app/chroma_db
+    # No network at run time: proves queries work offline.
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  chroma_data:
