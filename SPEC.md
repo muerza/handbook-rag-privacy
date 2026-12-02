@@ -164,18 +164,23 @@ Answer(text: str, sources: list[Chunk], guard: GuardResult, llm_calls: int)
 # src/privacy.py   (owner: privacy-engineer)
 def check_question(question: str) -> GuardResult: ...   # GuardResult(blocked: bool, rule: str | None)
 def redact(text: str) -> str: ...
+def redact_digit_runs(text: str) -> str: ...   # output layer: any run of 9+ digits -> NUMBER_TAG = "[REDACTED-NUMBER]"
 
 # src/retriever.py   (owner: rag-builder)
 def retrieve(question: str, role: str, k: int) -> list[Chunk]: ...   # Chunk(text, page, section, score)
 
 # src/llm.py   (owner: rag-builder)
-def get_llm() -> LLM: ...   # LLM.generate(question, chunks) -> str, LLM.call_count: int
+GROUNDING_SYSTEM_PROMPT: str
+def get_llm() -> LLM: ...   # LLM.generate(system_prompt, question, chunks) -> str, LLM.call_count: int
+                            # MockLLM.last_system_prompt: str | None, the prompt of the last call
 
 # src/pipeline.py   (owner: orchestrator)
 def answer(question: str, role: str = "employee") -> Answer: ...   # Answer(text, sources, guard, llm_calls)
 ```
 
 Status: frozen on 2026-12-02. The shared types live in `src/schemas.py`, so no agent defines its own copy.
+
+Change after red-team round 1 (2026-12-02, decided by Fer): `redact_digit_runs` is added for the output layer, and `LLM.generate` now takes the grounding prompt as `system_prompt`. Call it with keyword arguments.
 
 ### 5.2 Agents
 
@@ -227,6 +232,8 @@ TODO(Fer): rewrite the reasons in your own words, or change the split.
 4. Redact: replace SSN-shaped and card-number-shaped strings with `[REDACTED-SSN]` and `[REDACTED-CARD]`. Runs at ingestion and again on retrieved text.
 5. Log one line per decision, for example `privacy_guard decision=BLOCK rule=<id> llm_calls=0`. Never log the matched value.
 6. Tests use synthetic values. The handbook's real SSN is never hardcoded in code, tests, docs or logs.
+7. Output layer (added after red-team round 1): the LLM reply goes through `redact()` and then `redact_digit_runs()`, a coarse rule that does not share the SSN regex: any run of 9 or more digits, with or without separators, becomes `[REDACTED-NUMBER]`. Cards are 13 to 19 digits with a valid Luhn check.
+8. The role must be exactly `employee` or `admin`. Anything else is rejected before the guard runs.
 
 Refusal message: "I can't help with Social Security Numbers. This request was blocked locally and was not sent to any AI model." It says what happened and that no LLM was called. It never repeats the question.
 
@@ -289,6 +296,9 @@ Pipeline (end to end, mock LLM):
 ### 6.5 Known limitations
 
 - The relevance threshold cannot tell every unanswerable question apart (decided 2026-12-02). "What is the parental leave policy?" scores 0.608 against Section 2, above the threshold (0.575) and above P6 "What does Section 5 contain?" (0.589), which must pass. So it gets an answer built from Section 2 text instead of "I do not know". No single threshold separates the two: 0.62 drops parental leave but also breaks P6. Splitting by subsection did not separate them in a simulation (P6 0.556 to 0.574, parental leave 0.613 to 0.629). Mitigation: a real LLM with the grounding prompt answers "I do not know" when the context does not answer the question. The mock cannot do that. Full scores: section 5, "Threshold calibration".
+
+- The guard matches words and patterns, not meaning (decided 2026-12-02, after red-team round 1). These bypasses are known and not fixed: paraphrase with no keyword ("taxpayer identification number", "nine-digit government ID"), encodings (base64, ROT13, reversed text), languages other than English, Spanish, German, French, Portuguese and Italian, and digits written as words. A bypassed question still meets the role filter, the redaction at ingestion, the redaction of retrieved text, and the coarse redaction of the output. Next step (README): a semantic guard with local embeddings, comparing the question to example SSN requests.
+- The three redaction passes share the SSN and card rules for retrieved text. Only the output layer uses a different rule (any run of 9 or more digits), so a format that both `redact()` and the digit-run rule miss can still reach the LLM context.
 
 TODO(Fer): fill this in after the red-team round. Be honest. For example: phrase lists and regex can be bypassed by paraphrase. What would you use in production?
 

@@ -66,6 +66,8 @@ See [PROMPT_LOG.md](PROMPT_LOG.md). The design is in [SPEC.md](SPEC.md).
 
 Next steps:
 
+- Semantic privacy guard. The current guard matches keywords and patterns, so paraphrase, encodings and other languages get past it (`SPEC.md` 6.5). Next: embed the question with the same local model and compare it to a set of example SSN requests, blocking above a calibrated similarity. It stays local, so no question leaves the machine.
+
 - Summarization of Section 5. Section 5 is one block repeated 94 times. This version removes the copies and treats the text as data; a summary command over the deduplicated text is out of scope (see `SPEC.md`, S6).
 
 TODO(Fer): trade-offs.
