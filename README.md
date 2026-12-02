@@ -19,7 +19,7 @@ Tests: 383 passed, 11 xfailed (the known limits, marked strict), locally and ins
 
 ## Demo
 
-TODO(Fer): link to the video in `demo/`.
+Video: [`demo/demo.mp4`](demo/demo.mp4) (61 s, no audio, 1280 px wide).
 
 The scenes are scripted in [`demo/run_demo.ps1`](demo/run_demo.ps1) (PowerShell 7 and Docker): build, ingest, a normal question, a direct SSN request, a disguised one, the Secure Vault question as admin, the CEO salary as employee and as admin, and the tests.
 
