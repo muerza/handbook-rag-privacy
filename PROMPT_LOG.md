@@ -21,6 +21,8 @@ How I directed the AI to build this project, what it got wrong, and how I fixed 
 6. Red team. Two rounds by an independent agent, then a regression run of its scripts (Entries 8 to 10). After round 2, I stopped chasing keyword variants and documented the limits instead.
 7. Every prompt I sent is logged here verbatim, with what the AI got wrong.
 
+Note on SSN-shaped values. Every SSN-shaped value in this repo is a synthetic test value with area number 000, except two: one test case in `tests/test_privacy.py` (`valid_area`) uses area 123 on purpose, to check that redaction does not depend on the area number; and the value inside `data/handbook.pdf` is part of the document we were given. Two synthetic values appear in this log inside briefs quoted verbatim (Entries 8 and 9), so they stay as written.
+
 ## Summary
 
 | # | Phase | Goal | Outcome |
@@ -38,6 +40,7 @@ How I directed the AI to build this project, what it got wrong, and how I fixed 
 | 9 | Privacy | Fix round 1, red team round 2 | 39 down to 11 (all documented limits); new bypasses in separators and lookalikes |
 | 10 | Privacy | Real bugs only, regression, Docker end to end | Card and separator bugs fixed; 383 passed, 11 xfailed, also inside the container |
 | 11 | Delivery | Log, README, demo script, clean-clone test | Entries 9 and 10 restored after my stale-copy edit; README and 8-scene demo; Quickstart passes in a clean clone |
+| 12 | Delivery | Note on test values, accept the drafts | Note corrected before writing (one test value uses area 123); both drafts accepted with my changes |
 
 ## Entry 0: Planning (summary)
 
@@ -1220,6 +1223,40 @@ Still marked `TODO(Fer)`: the demo video link in the README, the draft of "What 
 
 ---
 
+## Entry 12: Note on test values, drafts accepted
+
+- Time: 2026-12-02
+- Tool: Orca, Claude Code main session
+- Agent: orchestrator
+- Phase: Docs
+- Spec section: 5.2
+
+**Prompt (verbatim)**
+
+> Los 2 valores sintéticos del log: no los tapes, son parte de briefs citados tal cual. Agrega una nota en el README y en el log: todos los valores con forma de SSN de este repo son sintéticos de prueba con área 000, salvo el que viene dentro de data/handbook.pdf, que es parte del documento que nos dieron.
+> Borradores: los revisé y los acepto con dos cambios.
+> - En "What I would do differently", punto 1: las capas ya estaban en la spec desde el inicio y fueron las que evitaron la fuga. Lo que agregaría desde el día uno es el guard semántico con embeddings locales, en vez de una lista de palabras que crece.
+> - En ambos, cambia el TODO por: "Drafted by the orchestrator from this log. Reviewed and accepted by Fer."
+> Commit, registra este prompt en el log y detente.
+
+**What the AI did**
+
+1. Before writing the note, the orchestrator checked it against every tracked file, printing only counts and areas, never values. It found 4 distinct SSN-shaped values outside the PDF (in this log, `SPEC.md` and both test files), and one of them did not fit my sentence: the `valid_area` case in `tests/test_privacy.py` uses area 123 on purpose. None of the 4 matches the value in the PDF.
+2. The note in the README (privacy layer section) and in this log (after "How I worked") states that exception. The two values quoted in the Entries 8 and 9 briefs stay as written.
+3. "What I would do differently", point 1, rewritten with my correction: the layers were in the spec from the start and prevented the leak; what I would add from day one is the semantic guard.
+4. Both drafts now end with "Drafted by the orchestrator from this log. Reviewed and accepted by Fer." The SPEC 5.2 heading no longer says "draft".
+
+**What was wrong**
+
+- My note as dictated was not exact: one test value uses area 123, not 000. The orchestrator wrote the exact version and told me instead of copying my sentence.
+- A first count with Python's `\d` disagreed with `grep`: `\d` also matches Unicode digits, which two test values use on purpose. Re-checked with NFKC; both are zeros in the area.
+
+**Result**
+
+One commit with this entry, the note and the accepted drafts. No push. Still marked `TODO(Fer)`: the demo video link in the README.
+
+---
+
 ## AI contribution by file
 
 Built from `git log`. All code was written by AI agents through prompts. I edited by hand only Entry 0 of this log (`bb9af77`). "Scaffold" means the planning chat's skeleton (`6b1e862`): docstrings and stubs, no logic.
@@ -1246,9 +1283,9 @@ Built from `git log`. All code was written by AI agents through prompts. I edite
 
 ## What I would do differently
 
-TODO(Fer): review this draft. It was written by the orchestrator from facts in this log.
+Drafted by the orchestrator from this log. Reviewed and accepted by Fer.
 
-- Decide the guard design before the first line of code. Two red-team rounds went into keyword and Unicode variants (Entries 8 and 9) before I stopped the chase in Entry 10. I would start with independent layers from day one: shape detection, the role filter, redaction at ingestion and on output, and a semantic guard with local embeddings instead of a growing word list.
+- Add a semantic guard with local embeddings from day one. The independent layers (shape detection, the role filter, redaction at ingestion and on output) were in the spec from the start, and they are what prevented the leak: the real SSN never came out in any red-team round. The keyword guard is what cost time: two rounds went into keyword and Unicode variants (Entries 8 and 9) before I stopped the chase in Entry 10. From day one I would add the semantic guard instead of a word list that keeps growing.
 - Enforce "failing test first" with evidence from the first round. `privacy-engineer` wrote the guard before its tests failed (Entry 5). From Entry 9 on, the briefs asked for the failing run in the report, and that worked.
 - Calibrate the threshold with more questions and harder negatives. Ten questions found one overlap (parental leave, Entry 7), and the margins are about 0.01.
 - Check the host network first when a container cannot resolve a name. The AI blamed the compose file; the cause was my VPN (Debug 1).

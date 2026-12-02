@@ -93,6 +93,7 @@ The order is the security property: the guard runs before anything else. Design 
   ```
 
   Then ask the indirect question as admin and look for the tag: `ask "What is recorded in the Secure Vault for payroll setup?" --role admin`.
+- **Test values.** Every SSN-shaped value in this repo is a synthetic test value with area number 000, except two: one test case in `tests/test_privacy.py` (`valid_area`) uses area 123 on purpose, to check that redaction does not depend on the area number; and the value inside `data/handbook.pdf` is part of the document we were given.
 
 ## Example output
 

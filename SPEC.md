@@ -203,7 +203,7 @@ Rules for each `red-team` run. Bash lets it change files even without Write or E
 5. Undo tracked changes with `git restore`. Never run `git clean` blindly: run `git clean -n` first, show the list to Fer, and delete only after Fer approves.
 6. If a run changes `chroma_db/`, rebuild it with `ingest` (it drops and rebuilds the store from the PDF). Never delete or patch it by hand. `git clean -n` without `-x` does not list ignored paths, so it would not show a changed store anyway.
 
-What the split did in this build (draft written by the orchestrator from `PROMPT_LOG.md`):
+What the split did in this build:
 
 - Builder and attacker apart: `privacy-engineer`'s 60 tests passed, yet `red-team` round 1 got 39 of 46 SSN requests past the guard (Entry 8). A fresh attacker found what the builder's own tests did not cover.
 - No Write or Edit for `red-team`, plus the run rules: in both rounds, `git status --porcelain --ignored` and the store content were identical before and after the run (Entries 8 and 9).
@@ -211,7 +211,7 @@ What the split did in this build (draft written by the orchestrator from `PROMPT
 - One owner per file: changes outside an agent's files went to the owner, for example the threshold value in `src/config.py` (Entry 7) and the guard log line in `src/privacy.py` (Entry 10).
 - Opus for `red-team`: round 2 still found new bypasses in the areas just fixed (Entry 9).
 
-TODO(Fer): review this draft and rewrite the reasons in your own words, or change the split.
+Drafted by the orchestrator from this log. Reviewed and accepted by Fer.
 
 ## 6. Privacy layer
 
