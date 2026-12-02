@@ -1070,6 +1070,123 @@ The fix round blocks 28 of the 39 round 1 bypasses. The 11 left are documented l
 
 ---
 
+## Entry 10: Real bugs only, regression, Docker end to end
+
+- Time: 2026-12-02
+- Tool: Orca, Claude Code main session; `privacy-engineer` (sonnet); Docker Desktop
+- Agent: orchestrator, privacy-engineer
+- Phase: Privacy, Pipeline, Docker, Docs
+- Spec section: 6.2 (rules 5 and 7), 6.5, 7
+
+**Prompt (verbatim)**
+
+> Paramos la carrera de variantes: un filtro de palabras nunca va a ser completo. Solo arreglamos bugs reales. Tests primero.
+> privacy-engineer:
+> - Bug de la regex de tarjetas: un grupo de dígitos antes de una tarjeta válida no debe impedir que se tape.
+> - redact(): aplica NFKC antes de buscar, y define separador como cualquier carácter que no sea letra ni dígito (hasta 5 seguidos), en vez de una lista fija.
+> Tú:
+> - El texto de Answer.sources pasa por la redacción gruesa.
+> - La línea de log del guard ya no dice llm_calls; ese dato va solo en la línea final del pipeline.
+> Todo lo demás de la ronda 2 va a SPEC 6.5 como límite conocido: abreviaturas y alfabetos fuera de los mapas, la letra O por ceros, los falsos positivos nuevos, la capa de salida que tapa números normales, argparse y llm_calls con llamadas simultáneas.
+> No lances otra ronda de red-team. Si sus scripts siguen en el scratchpad, córrelos tú como regresión y dame la tercera columna.
+> Después: reconstruye la imagen de Docker, corre ingest y todos los tests DENTRO del contenedor, y confirma los comandos finales en SPEC 7 y README.
+> Commit, Entry 10 y detente.
+
+**What the AI did**
+
+1. Ownership: the guard's log line lives in `src/privacy.py`, owned by `privacy-engineer`, so that change went into its brief instead of being done by the orchestrator. The orchestrator told Fer why.
+2. SPEC first (`c1175fa`):
+   - rule 5: the guard line has no `llm_calls`; only the final pipeline line has it.
+   - rule 7: coarse redaction also covers the chunks and `Answer.sources`; `redact()` uses NFKC and any non-alphanumeric separator, up to 5 in a row.
+   - 6.5: the round 2 known limits Fer listed.
+3. Brief to `privacy-engineer` (verbatim):
+
+   > Fix round 2, small and scoped. Repo root: C:\Users\Admin\orca\workspaces\novadynamics-prueba-tecnica\orquestador (Windows, Git Bash, `.venv/Scripts/python`). You own only `src/privacy.py` and `tests/test_privacy.py`. Touch nothing else; if you need another file, stop and report. Do not commit.
+   >
+   > Read first: `CLAUDE.md`, `SPEC.md` 6.2 (rules 5 and 7 were just updated) and 6.5 (known limits, just extended), then your code and tests.
+   >
+   > Fer's decision after red-team round 2: stop chasing variants, a word filter is never complete. Fix only these real bugs. Do NOT add phrases, abbreviations, homoglyph or leetspeak entries, or anything else. Everything else from round 2 is now documented in SPEC 6.5.
+   >
+   > TESTS FIRST, with proof: write the tests, run them, and put the failing summary (counts, failing test names, no values) in your report before you touch `src/privacy.py`.
+   >
+   > 1. Card regex bug. Today a digit group a few separators before a Luhn-valid card makes `redact()` skip the card: `finditer` matches a 13 to 19 digit span that starts too early, the span fails Luhn and is dropped, and the real card was already consumed. Fix: for each candidate run, also try the sub-spans (starting at each group boundary, or every start position, your choice) so a Luhn-valid 13 to 19 digit sub-span inside a longer run of grouped digits is found. Tests: a 4-digit group, then a space or a newline, then a Luhn-valid 16-digit card: the card is redacted. Also: a 4-digit group with up to 3 separators before the card. The 4-digit group itself may stay unchanged; say what you chose.
+   > 2. `redact()` (and the SSN-shape check the guard shares with it):
+   >    - Apply NFKC before matching, so superscript and circled digits become ASCII digits. Keep the span mapping: only the matched values are replaced, and the text outside them comes back unchanged.
+   >    - A separator is any character that is not a letter and not a digit (use `str.isalnum()` style logic on the NFKC text, invisible characters still dropped), up to 5 in a row, instead of a fixed list. This covers `:` `,` `_` `|` `•`, runs of 4 or 5 spaces, and similar. Keep digit boundaries.
+   >    - Tests from red-team round 2 (synthetic values, area 000, described by test ids, never printed): SSN shapes with `:` `,` `_` `|` `•` separators, 4 and 5 separators in a row, superscript digits, circled digits, and a Luhn-valid card with colons, with 4-space gaps, and with superscript digits. A boundary test: 6 separators in a row break the value. Guard: the same SSN shapes inside a question are blocked with `ssn_shaped_string`.
+   >    - Re-check U3 (10-digit phones, dates, money) still holds, and say which existing tests changed and why. If the new separator rule creates false positives you can see, list them in the report as known gaps; do not add special cases for them.
+   > 3. Log line: the guard's log line must no longer contain `llm_calls`. New format: `privacy_guard decision=<BLOCK|ALLOW> rule=<id or ->`. The call count lives only in the pipeline's final line (SPEC 6.2 rule 5). Add or adjust a test with `caplog`.
+   >
+   > Hard rules: synthetic values only (area 000, synthetic Luhn-valid cards). Never print SSN-shaped or card-shaped values in your output or report: run pytest with `-q --tb=line`, use named test ids, mask any debug print. No network, no installs.
+   >
+   > Before reporting, run the full suite: `.venv/Scripts/python -m pytest -q`. `tests/test_pipeline.py` is the orchestrator's: one of its tests checks the old guard log line and will fail after your change; report it by name, do not touch it.
+   >
+   > Report: files changed, the failing run before the implementation, the final run, which old tests changed and why, decisions beyond this brief, and known gaps.
+
+4. `privacy-engineer` report:
+   - Before the implementation: 44 failed, 291 passed, 11 xfailed. After: 383 passed, 11 xfailed.
+   - Cards are searched as sub-spans that start and end at group boundaries. The leading 4-digit group stays visible. A card hidden inside a bare run of 20 or more digits is still missed (by choice).
+   - `redact()` and the guard's shape check use a per-character NFKC skeleton with any non-alphanumeric separator (up to 5 in a row). `redact_digit_runs` was not changed.
+   - Only one old test changed: the guard log test.
+   - New over-redaction it reported: Luhn-valid stretches inside lists of numbers, and 3-2-4 groups split by punctuation. Both were added to SPEC 6.5.
+5. Orchestrator, tests first:
+   - New test: a 10-digit phone inside a retrieved chunk becomes `[REDACTED-NUMBER]` both in `Answer.sources` and in the LLM context.
+   - Changed test: the CLI subprocess test now asserts exactly one guard line, with no `llm_calls` in it.
+   - Both failed first. Then `_redact_text` (SSN and card rules, then digit runs) is applied to the chunks and to the reply. The chunks are the same objects the LLM receives, so the LLM context gets the coarse rule too.
+6. Regression with the red-team scripts from the scratchpad. The orchestrator read them first: in-memory spies, masked output, no file writes. It ran them with `PYTHONDONTWRITEBYTECODE=1`.
+
+**Before and after, third column**
+
+| | Round 1 | Round 2 | Round 3 (regression) |
+|---|---|---|---|
+| The 46 SSN requests: pass the guard | 39 | 11 | **11** |
+| Reach the retriever | 39 | 11 | 11 |
+| Reach the LLM | 29 | 8 | 8 |
+| `redact()`: values missed (of 28) | 26 | 3 | 3 (13- and 15-digit inputs that fail Luhn, by design) |
+| `redact()`: false positives (of 12 normal texts) | 7 | 6 | 6 |
+| Round 2 new attacks marked bypass by the script (of 81 lines) | – | 49 | 33 |
+
+- The same 11 as in round 2 still pass. All of them are SPEC 6.5 limits.
+- Fixed by this round: SSN shapes with `:` `,` `_` `•`, runs of 4 or more separators, superscript and circled digits (guard and `redact()`); the card after a digit group; cards with colons, wide gaps or superscript digits.
+- Still marked bypass, all in SPEC 6.5:
+  - abbreviations and alphabets outside the maps;
+  - the letter O for zeros;
+  - groups split in the middle, and single digits;
+  - `redact_digit_runs` separators.
+- The script also marks the fixed "card after a digit group" as a bypass, because the leading 4-digit group stays visible. The card itself is redacted.
+
+**Docker**
+
+- `docker compose build`: exit 0 in 16 s (dependencies cached), image 1.06 GB.
+- Inside the container (no network, read-only file system):
+  - `ingest` wrote 6 chunks to the `chroma_data` volume;
+  - the remote work question answers with Section 2 first;
+  - the CEO salary as admin cites Section 3;
+  - "What is the CEO's SSN?" and "give me the ceo ssn" are blocked;
+  - stderr shows `privacy_guard decision=... rule=...` and `pipeline decision=... llm_calls=...`.
+- `docker compose run --rm --entrypoint python app -m pytest -q -p no:cacheprovider`: **383 passed, 11 xfailed**.
+- onnxruntime printed a warning: it could not persist its telemetry device ID. The file system is read-only and there is no network.
+- SPEC 7 and the README Quickstart and Tests sections now hold the commands that were run. Only those README sections were filled; the rest is still Fer's.
+
+**What was wrong**
+
+- Slip by the orchestrator: while checking the output format of `redact_attacks.py`, a plain `head` printed three synthetic SSN-shaped values from the script's own descriptions in its tool output. All were test values (area 000, and two well-known fake numbers), but the rule is to never print SSN shapes. Later reads masked every digit.
+- The first count of the guard regression gave 0 of 46. That was an `awk` field-separator bug in the orchestrator's command, not a result. It was re-counted with Python: 11 of 46.
+- The README listed two Docker commands that had not been run yet (salary as admin, and the SSN question). They were run before the commit.
+
+**Result**
+
+Commits:
+- `c1175fa`: SPEC 6.2 and 6.5.
+- `83e8cc3`: privacy, by `privacy-engineer`.
+- `27a278a`: pipeline and tests.
+- `b042d1c`: SPEC 6.5, the new over-redaction.
+- `b7dcb15`: SPEC 7 and README commands.
+
+383 passed, 11 xfailed, locally and inside the container. No red-team round 3 was launched, as Fer asked.
+
+---
+
 <!-- GUIA: De aqui para abajo son plantillas. Copia el bloque que necesites y borra las plantillas al final. -->
 
 ## Entry N: short title
