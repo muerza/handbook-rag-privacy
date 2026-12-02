@@ -4,8 +4,8 @@
     question -> privacy guard -> blocked? return the refusal and stop
              -> redact the question (the raw text is not used past the guard)
              -> retrieve      -> nothing relevant? "I do not know" and stop
-             -> redact chunks -> LLM with the grounding prompt
-             -> redact the reply, then the coarse digit-run rule -> answer + sources
+             -> redact chunks -> LLM with the grounding prompt -> redact the reply -> answer + sources
+    Chunks and reply both get the SSN and card rules, then the coarse digit-run rule.
 
 See SPEC.md, section 4, "QUERY", and 6.2 rules 7 and 8.
 """
@@ -45,14 +45,14 @@ def _validate_question(question: str) -> None:
         )
 
 
+def _redact_text(text: str) -> str:
+    """SSN and card rules, then the coarse digit-run rule, which does not share their regex (SPEC.md 6.2 rule 7)."""
+    return redact_digit_runs(redact(text))
+
+
 def _redact_chunks(chunks: list[Chunk]) -> list[Chunk]:
-    """Second lock: ingestion already redacted, this covers anything that pass missed."""
-    return [replace(chunk, text=redact(chunk.text)) for chunk in chunks]
-
-
-def _redact_output(reply: str) -> str:
-    """Third lock. The coarse digit-run rule does not share the SSN regex, so one regex gap cannot pass all layers."""
-    return redact_digit_runs(redact(reply))
+    """Second lock: ingestion already redacted. This covers what it missed, in the LLM context and in Answer.sources."""
+    return [replace(chunk, text=_redact_text(chunk.text)) for chunk in chunks]
 
 
 def _log_decision(decision: str, role: str, sources: int, llm_calls: int) -> None:
@@ -82,4 +82,5 @@ def answer(question: str, role: str = settings.DEFAULT_ROLE) -> Answer:
     reply = llm.generate(system_prompt=GROUNDING_SYSTEM_PROMPT, question=safe_question, chunks=safe_chunks)
     llm_calls = llm.call_count - calls_before
     _log_decision("ANSWER", role, sources=len(safe_chunks), llm_calls=llm_calls)
-    return Answer(text=_redact_output(reply), sources=safe_chunks, guard=guard, llm_calls=llm_calls)
+    # Third lock on the way out: a real LLM could echo or invent a value.
+    return Answer(text=_redact_text(reply), sources=safe_chunks, guard=guard, llm_calls=llm_calls)

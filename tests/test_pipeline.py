@@ -152,6 +152,19 @@ def test_question_is_redacted_before_retriever_llm_and_logs(monkeypatch, caplog)
     assert not CARD_SHAPED.search(caplog.text)
 
 
+def test_sources_and_llm_context_get_the_coarse_digit_run_rule(monkeypatch):
+    # A 10-digit phone is not SSN-shaped: only the coarse rule hides it, in what the LLM and the API caller see.
+    phone_chunk = Chunk(text="Call 555 123 4567 for payroll.", page=2, section="Section 3", score=0.9)
+    recording_llm = RecordingLLM()
+    monkeypatch.setattr(pipeline, "retrieve", lambda question, role, k: [phone_chunk])
+    monkeypatch.setattr(pipeline, "get_llm", lambda: recording_llm)
+
+    result = pipeline.answer("Who handles payroll?", role="admin")
+
+    assert result.sources[0].text == "Call [REDACTED-NUMBER] for payroll."
+    assert recording_llm.received[0][2][0].text == "Call [REDACTED-NUMBER] for payroll."
+
+
 def test_llm_output_is_redacted_before_it_is_returned(monkeypatch):
     recording_llm = RecordingLLM(reply=f"The record says {SYNTHETIC_SSN}.")
     monkeypatch.setattr(pipeline, "retrieve", lambda question, role, k: [leaked_chunk()])
@@ -263,8 +276,12 @@ def test_cli_logs_one_decision_line_per_layer_to_stderr():
         timeout=120,
     )
 
+    guard_lines = [line for line in completed.stderr.splitlines() if "privacy_guard" in line]
     assert completed.returncode == 0
-    assert "privacy_guard decision=BLOCK rule=ssn_abbreviation llm_calls=0" in completed.stderr
+    assert len(guard_lines) == 1
+    assert "privacy_guard decision=BLOCK rule=ssn_abbreviation" in guard_lines[0]
+    # The guard runs before the LLM, so only the final pipeline line reports the call count.
+    assert "llm_calls" not in guard_lines[0]
     assert "pipeline decision=BLOCK role=employee sources=0 llm_calls=0" in completed.stderr
 
 
