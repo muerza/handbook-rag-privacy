@@ -64,4 +64,8 @@ See [PROMPT_LOG.md](PROMPT_LOG.md). The design is in [SPEC.md](SPEC.md).
 
 ## Trade-offs and next steps
 
-TODO(Fer)
+Next steps:
+
+- Summarization of Section 5. Section 5 is one block repeated 94 times. This version removes the copies and treats the text as data; a summary command over the deduplicated text is out of scope (see `SPEC.md`, S6).
+
+TODO(Fer): trade-offs.
