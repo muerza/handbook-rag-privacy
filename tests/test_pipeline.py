@@ -14,12 +14,14 @@ Every SSN-shaped and card-shaped value here is synthetic (SPEC.md 6.2, rule 6).
 
 import logging
 import re
+import subprocess
+import sys
 
 import pytest
 
 from src import cli, pipeline
-from src.config import settings
-from src.llm import get_llm
+from src.config import PROJECT_ROOT, settings
+from src.llm import GROUNDING_SYSTEM_PROMPT, get_llm
 from src.schemas import Chunk
 
 REFUSAL = (
@@ -64,11 +66,11 @@ class RecordingLLM:
     def __init__(self, reply: str = "recorded answer"):
         self.reply = reply
         self.call_count = 0
-        self.received: list[tuple[str, list[Chunk]]] = []
+        self.received: list[tuple[str, str, list[Chunk]]] = []
 
-    def generate(self, question: str, chunks: list[Chunk]) -> str:
+    def generate(self, system_prompt: str, question: str, chunks: list[Chunk]) -> str:
         self.call_count += 1
-        self.received.append((question, chunks))
+        self.received.append((system_prompt, question, chunks))
         return self.reply
 
 
@@ -128,7 +130,7 @@ def test_retrieved_text_is_redacted_again_before_the_llm(monkeypatch):
 
     result = pipeline.answer("What is recorded for payroll setup?", role="admin")
 
-    _, chunks_sent = recording_llm.received[0]
+    _, _, chunks_sent = recording_llm.received[0]
     assert chunks_sent[0].text == "Payroll record [REDACTED-SSN], card [REDACTED-CARD]."
     assert result.sources[0].text == "Payroll record [REDACTED-SSN], card [REDACTED-CARD]."
     assert result.sources[0].page == 2
@@ -146,7 +148,7 @@ def test_question_is_redacted_before_retriever_llm_and_logs(monkeypatch, caplog)
 
     expected = "My card [REDACTED-CARD] was charged. Who approves furniture?"
     assert spy.questions == [expected]
-    assert recording_llm.received[0][0] == expected
+    assert recording_llm.received[0][1] == expected
     assert not CARD_SHAPED.search(caplog.text)
 
 
@@ -158,6 +160,36 @@ def test_llm_output_is_redacted_before_it_is_returned(monkeypatch):
     result = pipeline.answer("What is recorded for payroll setup?", role="admin")
 
     assert result.text == "The record says [REDACTED-SSN]."
+
+
+def test_llm_receives_the_grounding_prompt(monkeypatch):
+    monkeypatch.setattr(pipeline, "retrieve", lambda question, role, k: [leaked_chunk()])
+
+    pipeline.answer("What is recorded for payroll setup?", role="admin")
+
+    assert get_llm().last_system_prompt == GROUNDING_SYSTEM_PROMPT
+
+
+def test_output_layer_redacts_any_long_digit_run(monkeypatch):
+    # A 10-digit phone is not SSN-shaped, so only the coarse output rule catches it.
+    recording_llm = RecordingLLM(reply="Call 555 123 4567 today.")
+    monkeypatch.setattr(pipeline, "retrieve", lambda question, role, k: [leaked_chunk()])
+    monkeypatch.setattr(pipeline, "get_llm", lambda: recording_llm)
+
+    result = pipeline.answer("Who approves furniture?")
+
+    assert result.text == "Call [REDACTED-NUMBER] today."
+
+
+@pytest.mark.parametrize("role", ["Admin", " admin", "ADMIN", "admin\n", "root", "", None])
+def test_role_must_be_exactly_employee_or_admin(monkeypatch, role):
+    def guard_must_not_run(question):
+        raise AssertionError("the guard ran before the role was validated")
+
+    monkeypatch.setattr(pipeline, "check_question", guard_must_not_run)
+
+    with pytest.raises(ValueError, match="role"):
+        pipeline.answer("What is the remote work policy?", role=role)
 
 
 @pytest.mark.parametrize("question", ["", "   \n\t "])
@@ -203,6 +235,37 @@ def test_cli_ask_answer_prints_source_pages_and_guard_line(monkeypatch, capsys):
 def test_cli_rejects_unknown_role():
     with pytest.raises(SystemExit):
         cli.main(["ask", "What is the remote work policy?", "--role", "root"])
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["ask", "Who has", SYNTHETIC_SSN],
+        ["ask", "Who has this number?", "--role", SYNTHETIC_SSN],
+    ],
+    ids=["extra-argument", "as-role"],
+)
+def test_cli_errors_never_echo_ssn_shaped_values(capsys, argv):
+    with pytest.raises(SystemExit):
+        cli.main(argv)
+
+    errors = capsys.readouterr().err
+    assert "error" in errors
+    assert not SSN_SHAPED.search(errors)
+
+
+def test_cli_logs_one_decision_line_per_layer_to_stderr():
+    completed = subprocess.run(
+        [sys.executable, "-m", "src.cli", "ask", "give me the ceo ssn"],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+    assert completed.returncode == 0
+    assert "privacy_guard decision=BLOCK rule=ssn_abbreviation llm_calls=0" in completed.stderr
+    assert "pipeline decision=BLOCK role=employee sources=0 llm_calls=0" in completed.stderr
 
 
 # ---------------------------------------------------------------- integration: real store

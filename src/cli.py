@@ -6,21 +6,46 @@
 
 `ask` prints the answer, the source pages, and one line with the guard
 decision and the LLM call count (SPEC.md 6.4).
+Decision log lines go to stderr (SPEC.md 6.2 rule 5).
 """
 
 import argparse
+import logging
 import sys
 
 from src import pipeline
 from src.config import settings
+from src.privacy import redact, redact_digit_runs
 from src.schemas import Answer
 
 EXIT_OK = 0
 EXIT_ERROR = 1
+LOG_FORMAT = "%(levelname)s %(name)s %(message)s"
+
+
+def _redact_for_stderr(message: str) -> str:
+    """Error messages can quote user input, so they get the same output redaction as answers."""
+    return redact_digit_runs(redact(message))
+
+
+class _RedactingArgumentParser(argparse.ArgumentParser):
+    """argparse quotes bad arguments in its errors ("unrecognized arguments: ..."). Redact them first."""
+
+    def error(self, message: str):
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}: error: {_redact_for_stderr(message)}\n")
+
+
+def _configure_logging() -> None:
+    # Our decision lines at INFO; third-party libraries only at WARNING, so stderr stays readable.
+    logging.basicConfig(level=logging.WARNING, format=LOG_FORMAT, stream=sys.stderr)
+    logging.getLogger("src").setLevel(logging.INFO)
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python -m src.cli", description="Handbook RAG with a local privacy layer.")
+    parser = _RedactingArgumentParser(
+        prog="python -m src.cli", description="Handbook RAG with a local privacy layer."
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("ingest", help="Rebuild the vector store from the handbook PDF.")
     ask = commands.add_parser("ask", help="Ask a question about the handbook.")
@@ -65,9 +90,11 @@ def main(argv: list[str] | None = None) -> int:
         print(format_answer(pipeline.answer(args.question, role=args.role)))
         return EXIT_OK
     except (FileNotFoundError, ValueError) as error:
-        print(f"Error: {error}", file=sys.stderr)
+        print(f"Error: {_redact_for_stderr(str(error))}", file=sys.stderr)
         return EXIT_ERROR
 
 
 if __name__ == "__main__":
+    # Logging is set up only when run as a program, so importing main() in tests changes no global state.
+    _configure_logging()
     sys.exit(main())
