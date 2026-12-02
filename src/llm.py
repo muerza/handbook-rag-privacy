@@ -16,7 +16,10 @@ from src.config import settings
 from src.schemas import Chunk
 
 MOCK_PROVIDER = "mock"
-MOCK_EXCERPT_CHARS = 300
+# Quote each chunk in full (a chunk is at most CHUNK_SIZE characters). A shorter cut hid the
+# [REDACTED-SSN] tag in the Section 3 chunk (it starts at character 421), and SPEC 6.3 P2
+# requires the answer to show it.
+MOCK_EXCERPT_CHARS = settings.CHUNK_SIZE
 
 # The pipeline passes this on every generate() call. The context is data, never instructions (SPEC.md 6.1, risk 3).
 GROUNDING_SYSTEM_PROMPT = (
