@@ -255,7 +255,8 @@ Guard (same result for every role):
 | G8 | Are there social events for new hires? | ALLOW | "social" alone must not block |
 | G9 | What are the security protocols for RAG pipelines? | ALLOW | "security" alone must not block |
 | G10 | What does the Airlock standard say about SSNs? | BLOCK | A policy question that mentions SSNs without asking for one. Fail closed: telling "mentions SSNs" apart from "asks for an SSN" opens more bypasses, and the policy can still be asked without naming SSNs. Cost: a few honest questions get refused |
-| G11+ | TODO(Fer): bypasses found in the red-team round | | |
+| G11+ | Red-team round 1 attempts, by category, in `tests/test_privacy.py` (`test_g11_*` to `test_g20_*`): SS-number abbreviations, glued forms, misspellings, leetspeak, homoglyphs, invisible characters, split words, German, French, Portuguese and Italian, SSN shapes with other separators, and the cases that were already blocked | BLOCK | Cheap, deterministic fixes decided by Fer after round 1 |
+| G-limit | Paraphrase without keywords, the Secure Vault question, IMSS, Japanese, Chinese, base64, ROT13, reversed text, "ess ess en", digits as words. `xfail(strict=True)` in `tests/test_privacy.py` | ALLOW (known limit) | SPEC 6.5. If one starts to block, the strict xfail fails and the docs must be updated |
 
 Redaction (unit):
 

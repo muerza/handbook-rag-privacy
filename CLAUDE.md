@@ -12,7 +12,7 @@
 - `PROMPT_LOG.md`: every prompt, what the AI did, what was wrong.
 - `src/schemas.py`: shared types (`GuardResult`, `Chunk`, `Answer`). Frozen contract.
 - `src/config.py`: settings read from environment variables.
-- `src/privacy.py`: SSN guard (`check_question`) and redaction (`redact`). Standard library only.
+- `src/privacy.py`: SSN guard (`check_question`), redaction (`redact`), output digit-run rule (`redact_digit_runs`). Stdlib only.
 - `src/embeddings.py`: adapter from FastEmbed to LangChain `Embeddings`.
 - `src/ingest.py`: PDF -> redact -> collapse repeats -> chunks -> Chroma in `chroma_db/`.
 - `src/retriever.py`: scored search, role filter, threshold, then MMR.
