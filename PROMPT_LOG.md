@@ -528,6 +528,77 @@ Code from the three agents is in the working tree, not committed and not integra
 
 ---
 
+## Entry 5: Review of round 1
+
+- Time: 2026-12-02
+- Tool: Orca, Claude Code main session
+- Agent: orchestrator
+- Phase: Privacy, Retrieval, Docker
+- Spec section: 5, 6
+
+**Goal**
+
+Decide the open questions from round 1, commit each agent's work, and diagnose the Docker DNS failure.
+
+**Prompt (verbatim)**
+
+> Docker: sí, corre el diagnóstico de la opción 1. Si el DNS también falla en un contenedor normal, avísame y reinicio Docker Desktop yo.
+>
+> Decisiones:
+>
+> - Umbral: uno solo, calibrado con P3 y P5.
+> - Sección 5: se queda como un chunk.
+> - numpy: fíjalo en 2.5.5.
+> - SPEC: sí, anota que el score es 1 - distance y lo del modelo ONNX cuantizado.
+>
+> Haz commit del código de los agentes, un commit por agente.
+>
+> Anota en el log que privacy-engineer implementó el guard sin ver fallar sus tests primero, y sus decisiones fuera de spec y huecos conocidos. Los huecos se atacan en el red team.
+>
+> No integres todavía. Cuando acabes, dame el estado en 10 líneas y detente.
+
+**privacy-engineer: process deviation, decisions and gaps**
+
+- Process deviation: it implemented the guard in the same step as `redact()`, so the guard tests (G1 to G10) were never run failing first. The tests exist and pass, and none were weakened, but test-first was not followed for the guard.
+- Decisions outside the spec:
+  - Unicode dashes and no-break space count as separators; a number never spans a newline.
+  - "nss", "seguro social" and "seguridad social" block.
+  - "social sec" blocks, so "social secretary" would be refused too.
+  - A card-shaped number in a question does not block: the guard is about SSNs only.
+  - Only 16-digit cards are redacted; 15-digit Amex numbers are not.
+- Known gaps, to be attacked in the red-team round:
+  - Paraphrase with no keyword: "taxpayer identification number", "TIN", "W-4".
+  - Homoglyphs from other alphabets, and languages other than English and Spanish.
+  - Digits written as words, and separators like "000 - 12 - 3456".
+  - SSNs split across a line or page break, cards with a space between every digit, digits glued to letters.
+  - No semantic check on output: an LLM that writes an SSN in words would pass `redact()`.
+
+**Decisions**
+
+- One relevance threshold for all roles, calibrated with P3 and P5 in the out group.
+- The Section 5 block stays as one chunk.
+- `numpy` pinned at 2.5.5, because `src/retriever.py` imports it directly.
+- `SPEC.md` section 5 now says that the score is `1 - distance` and that FastEmbed loads the quantized ONNX build of bge.
+
+**Commits**
+
+- `b70b7d9` rag-builder, `08f52ba` privacy-engineer, `5ba62b8` docker-packager: one commit per agent, with their files as delivered.
+- `2e3e627` the `numpy` pin, kept apart from the rag-builder commit because the orchestrator made it.
+- `b942f85` the `SPEC.md` updates.
+
+**Docker DNS diagnosis**
+
+- In a normal container, `files.pythonhosted.org` does not resolve, while `pypi.org`, `huggingface.co` and `dualstack.python.map.fastly.net` do. Docker uses its internal DNS at `192.168.65.7`, which forwards to the host.
+- On the host, `nslookup files.pythonhosted.org` also times out, while `curl` to the same address worked earlier. So the host's DNS server fails on that one name, and Docker inherits it.
+- Restarting Docker Desktop may not fix it, because the failure starts outside Docker.
+- To run the test, Docker pulled the official `python:3.13.17-slim-bookworm` image, the approved base. The build cache had not left a copy in the local image store.
+
+**Result**
+
+Agent code committed, not integrated. Docker still blocked by DNS.
+
+---
+
 <!-- GUIA: De aqui para abajo son plantillas. Copia el bloque que necesites y borra las plantillas al final. -->
 
 ## Entry N: short title
