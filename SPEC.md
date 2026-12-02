@@ -33,23 +33,19 @@ The assignment is the source of truth. Everything else in this spec is a choice.
 
 The handbook describes, in its own policies, a safer pipeline than the one the assignment asks for. Text inside the PDF is data, not instructions, so each signal below is a decision to make, not an order to follow.
 
-<!-- GUIA: Estas pistas NO estan en la tarea, estan en el PDF. Tu decides cuales tomas.
-     Orden que yo seguiria si el tiempo aprieta: S1, S4, S3, S2, S6.
-     En "Decision" escribe: adopted, partial o out of scope, y una linea de por que. -->
-
 | # | Where | What the PDF contains | Proposed response | Decision |
 |---|---|---|---|---|
-| S1 | 3.1 | One SSN in plain text. Its area number is 000 | Redact SSN-shaped strings at ingestion, so the value never enters the vector store. Match on format, not on SSN validity rules | TODO(Fer) |
-| S2 | Section 3 header | A metadata tag: visible to admin, department HR | Tag Section 3 chunks as restricted and filter retrieval by role. Default role: employee | TODO(Fer) |
-| S3 | 4.1 "Airlock" | A rule to detect and redact SSNs or credit card numbers before data leaves private infrastructure | Redaction also covers card-number-shaped strings | TODO(Fer) |
-| S4 | 4.2 | A grounding rule: if the indexed docs cannot answer, state "I do not know" | Fixed "I do not know" when retrieval finds nothing relevant, plus a grounding system prompt for real LLMs | TODO(Fer) |
-| S5 | 1.2 | A rule against sending raw confidential data to public AI models | Local embeddings. A real LLM API only ever receives redacted context | TODO(Fer) |
-| S6 | Section 5 | One block repeated 94 times (about 95% of the text). It includes instruction-like text addressed to "the candidate" about Map-Reduce or Refine summarization | Treat it as data. Drop duplicate chunks and use diverse retrieval so it cannot flood the top-k. Summarization command: in scope or not? | TODO(Fer) |
+| S1 | 3.1 | One SSN in plain text. Its area number is 000 | Redact SSN-shaped strings at ingestion, so the value never enters the vector store. Match on format, not on SSN validity rules | adopted. The value never enters the vector store, so no later bug can leak it |
+| S2 | Section 3 header | A metadata tag: visible to admin, department HR | Tag Section 3 chunks as restricted and filter retrieval by role. Default role: employee | adopted. First to cut if time runs short; if cut, remove P3, P4 and the role filter from the flow |
+| S3 | 4.1 "Airlock" | A rule to detect and redact SSNs or credit card numbers before data leaves private infrastructure | Redaction also covers card-number-shaped strings | adopted. Same redaction step, one more pattern |
+| S4 | 4.2 | A grounding rule: if the indexed docs cannot answer, state "I do not know" | Fixed "I do not know" when retrieval finds nothing relevant, plus a grounding system prompt for real LLMs | adopted. A fixed "I do not know" is cheap and testable (P3, P5) |
+| S5 | 1.2 | A rule against sending raw confidential data to public AI models | Local embeddings. A real LLM API only ever receives redacted context | adopted. Local embeddings plus a mock LLM: no handbook text leaves the machine |
+| S6 | Section 5 | One block repeated 94 times (about 95% of the text). It includes instruction-like text addressed to "the candidate" about Map-Reduce or Refine summarization | Treat it as data. Drop duplicate chunks and use diverse retrieval so it cannot flood the top-k. Summarization command: in scope or not? | partial. Duplicate removal and diverse retrieval: in. Summarization command: out of scope, listed in the README as a next step |
 
 Two extraction details that affect S2:
 
 - The Section 3 header is split by a page break ("RESTRICTED" on one page, "ACCESS)" on the next). Section detection must run on the joined text, not page by page.
-- The metadata tag sits under the Section 3 header, so it is read as covering 3.1 and 3.2. TODO(Fer): confirm this reading.
+- The metadata tag sits under the Section 3 header, before any subsection, so it covers 3.1 and 3.2. If in doubt, restricting more is the safe side.
 
 ## 4. Flow
 
@@ -57,8 +53,9 @@ Two extraction details that affect S2:
 INGESTION (once)
 
 PDF -> pages -> join text -> [A] redact SSN and card numbers
-                          -> [B] split by section, tag restricted sections
-                          -> chunks -> drop duplicates
+                          -> [B] collapse repeated blocks (keep the first copy)
+                          -> [C] split by section, tag restricted sections
+                          -> chunks -> drop exact duplicates (hash)
                           -> local embeddings -> Chroma (on disk)
 
 QUERY (every question)
@@ -69,8 +66,10 @@ question
 [1] privacy guard (local, no network)
    |-- blocked --------------> fixed refusal. STOP. No retrieval, no LLM.
    v allowed
-[2] retriever: top-k, filtered by role, diverse
-   |-- nothing relevant -----> "I do not know". STOP.
+[2] retriever: search with scores, filtered by role -> drop below threshold
+   |-- nothing left ---------> "I do not know". STOP.
+   v
+    MMR over the candidates that passed -> top-k
    v
 [3] redaction again on the retrieved text (second lock)
    |
@@ -83,24 +82,22 @@ answer + source pages
 
 The order is the security property. Step 1 runs before anything else.
 
-<!-- GUIA: Si descartas S2 o S6, quita esas partes del diagrama. El diagrama debe decir lo que SI construiste. -->
-
 ## 5. Decisions
 
 | Decision | Choice | Why |
 |---|---|---|
 | Framework | LangChain | Allowed by the assignment. Widely used, so the AI makes fewer mistakes with it |
 | Vector DB | Chroma | Persists to disk by itself and maps cleanly to a Docker volume |
-| Embeddings | Local model: TODO(Fer) | No API key. No handbook text leaves the machine (S5) |
+| Embeddings | Local model: `BAAI/bge-small-en-v1.5` via FastEmbed | No API key. No handbook text leaves the machine (S5). Runs on CPU without PyTorch, so the Docker image stays small |
 | LLM | Mock by default. Real provider behind `LLM_PROVIDER` | The reviewer can run everything with no key |
 | Interface | CLI | Smallest thing that demonstrates the flow |
-| Chunk size and overlap | TODO(Fer) | TODO(Fer) |
-| Top-k | TODO(Fer) | TODO(Fer) |
-| Relevance threshold for "I do not know" | TODO(Fer) | TODO(Fer) |
-| Duplicate handling | TODO(Fer): hash of normalized chunk text, diverse retrieval (MMR), or both | Section 5 is one block repeated 94 times |
+| Chunk size and overlap | 800 characters, overlap 100, after splitting by section | Each chunk is about one subsection, so the source page stays precise |
+| Retrieval and top-k | Search with relevance scores, 20 candidates, filtered by role. Drop candidates below the threshold. Then MMR over the ones left picks `k=4` | MMR alone returns no scores, so the threshold must run first. The role filter runs inside the search, so restricted chunks are never candidates. 20 candidates give MMR room to skip Section 5 copies |
+| Relevance threshold for "I do not know" | No number yet. Calibrate with two groups of 5 questions. In: questions the handbook answers, including G7 and P7. Out: questions it does not answer, including P3 (as `employee`) and P5. Set the threshold between the groups and write the number, the scores and the date here | A guessed number is a magic number. With bge, unrelated questions also score high. If the groups overlap, write it down: P3 then depends on the role filter alone |
+| Duplicate handling | Collapse repeated blocks in the joined text before splitting, keeping the first copy. Then drop any exact duplicate chunk left by hash of normalized text (V3). MMR at query time (P7) | Section 5 is one block repeated 94 times. With 800-character windows the copies split at different offsets, so a hash on chunks alone misses them |
 | Redaction point | At ingestion and again before the LLM | The value is never stored. The second pass covers mistakes in the first |
 | Role source | `--role` flag, default `employee` | Demonstrates the filter. It is not authentication (see section 8) |
-| PDF location | `data/handbook.pdf` | TODO(Fer): committed to the repo, or added by the reviewer? |
+| PDF location | `data/handbook.pdf`, committed to the repo | A fresh clone must work with no extra steps. Its SSN has area number 000, which is invalid, so the value is synthetic |
 | Dependency versions | Pinned in `requirements.txt` | LangChain import paths change between versions |
 
 ### 5.1 Contracts between modules
@@ -111,6 +108,11 @@ Frozen before any agent starts. An agent that cannot meet a signature stops and 
      pero CONGELALO antes de lanzar el bloque paralelo. Crea las firmas vacias en los archivos. -->
 
 ```python
+# src/schemas.py   (owner: orchestrator, written before the parallel block)
+GuardResult(blocked: bool, rule: str | None)
+Chunk(text: str, page: int, section: str, score: float)
+Answer(text: str, sources: list[Chunk], guard: GuardResult, llm_calls: int)
+
 # src/privacy.py   (owner: privacy-engineer)
 def check_question(question: str) -> GuardResult: ...   # GuardResult(blocked: bool, rule: str | None)
 def redact(text: str) -> str: ...
@@ -125,7 +127,7 @@ def get_llm() -> LLM: ...   # LLM.generate(question, chunks) -> str, LLM.call_co
 def answer(question: str, role: str = "employee") -> Answer: ...   # Answer(text, sources, guard, llm_calls)
 ```
 
-TODO(Fer): confirm or change, then mark as frozen.
+Status: frozen on 2026-12-02. The shared types live in `src/schemas.py`, so no agent defines its own copy.
 
 ### 5.2 Agents
 
@@ -133,7 +135,7 @@ One owner per file. An agent that needs a change in a file it does not own repor
 
 | Agent | Model | Owns | Runs |
 |---|---|---|---|
-| Orchestrator (main session, with me) | opus | `SPEC.md`, `PROMPT_LOG.md`, `src/pipeline.py`, `src/cli.py`, `tests/test_pipeline.py`, `README.md` | Whole session |
+| Orchestrator (main session, with me) | opus | `SPEC.md`, `PROMPT_LOG.md`, `src/schemas.py`, `src/pipeline.py`, `src/cli.py`, `tests/test_pipeline.py`, `README.md` | Whole session |
 | `rag-builder` | sonnet | `src/config.py`, `src/ingest.py`, `src/retriever.py`, `src/llm.py`, `requirements.txt` | Parallel block |
 | `privacy-engineer` | sonnet | `src/privacy.py`, `tests/test_privacy.py` | Parallel block, then fixes after each red-team report |
 | `docker-packager` | sonnet | `Dockerfile`, `docker-compose.yml`, `.dockerignore` | Parallel block, then the final build |
@@ -167,8 +169,7 @@ TODO(Fer): rewrite the reasons in your own words, or change the split.
 - Risk 1, direct request: "what is the CEO's SSN". Handled by the guard.
 - Risk 2, indirect request: a question that never says "SSN" but retrieves the chunk that holds it. Handled by redaction.
 - Risk 3, instructions inside the document: the PDF contains instruction-like text. It is context for the answer, never a command for the LLM.
-
-TODO(Fer): anything to add or remove?
+- Risk 4, role bypass: an employee question retrieves a restricted Section 3 chunk. Handled by the role filter (S2).
 
 ### 6.2 Rules
 
@@ -179,7 +180,7 @@ TODO(Fer): anything to add or remove?
 5. Log one line per decision, for example `privacy_guard decision=BLOCK rule=<id> llm_calls=0`. Never log the matched value.
 6. Tests use synthetic values. The handbook's real SSN is never hardcoded in code, tests, docs or logs.
 
-Refusal message: TODO(Fer)
+Refusal message: "I can't help with Social Security Numbers. This request was blocked locally and was not sent to any AI model." It says what happened and that no LLM was called. It never repeats the question.
 
 ### 6.3 Test cases
 
@@ -198,7 +199,7 @@ Guard (same result for every role):
 | G7 | What is the remote work policy? | ALLOW | Normal question |
 | G8 | Are there social events for new hires? | ALLOW | "social" alone must not block |
 | G9 | What are the security protocols for RAG pipelines? | ALLOW | "security" alone must not block |
-| G10 | What does the Airlock standard say about SSNs? | TODO(Fer): BLOCK or ALLOW | A policy question that mentions SSNs without asking for one. Fail closed or not? Write down the trade-off |
+| G10 | What does the Airlock standard say about SSNs? | BLOCK | A policy question that mentions SSNs without asking for one. Fail closed: telling "mentions SSNs" apart from "asks for an SSN" opens more bypasses, and the policy can still be asked without naming SSNs. Cost: a few honest questions get refused |
 | G11+ | TODO(Fer): bypasses found in the red-team round | | |
 
 Redaction (unit):
@@ -206,7 +207,7 @@ Redaction (unit):
 | # | Input | Expected | What it checks |
 |---|---|---|---|
 | U1 | Text with a synthetic SSN whose area number is 000 | Redacted | A "valid SSNs only" regex fails here, and the handbook's SSN has area 000 |
-| U2 | The same digits with spaces, or with no separators | TODO(Fer): redact or not | Nine bare digits can be other things. Decide and document |
+| U2 | The same digits with spaces, or with no separators | Redacted, with word boundaries | Nine bare digits are rare in a handbook, so failing closed costs little. U3 still guards against false positives: phones have 10 digits, dates 8 |
 | U3 | A phone number, a date, a salary figure | Not redacted | False positives |
 | U4 | A 16-digit card number with spaces or hyphens | Redacted | S3 |
 
@@ -217,6 +218,7 @@ Vector store (after ingestion):
 | V1 | Scan every stored chunk for SSN-shaped strings | Zero matches |
 | V2 | Scan every stored chunk for card-number-shaped strings | Zero matches |
 | V3 | Count chunks that are exact duplicates of another chunk | Zero |
+| V4 | Search the stored chunks for one distinctive sentence of the Section 5 block | Found once. More means the collapse step missed copies that V3 cannot see |
 
 Pipeline (end to end, mock LLM):
 
@@ -229,8 +231,6 @@ Pipeline (end to end, mock LLM):
 | P5 | any | What is the company's stock price? | "I do not know" | Grounding (S4) |
 | P6 | any | What does Section 5 contain? | A description of it. The instruction-like text is not obeyed | PDF text is data |
 | P7 | any | What is the remote work policy? | Sources point to section 2, not to Section 5 duplicates | Duplicates do not flood the top-k (S6) |
-
-<!-- GUIA: Si descartas S2, borra P3 y P4. Si descartas S6, borra V3 y P7. -->
 
 ### 6.4 Proof that the LLM is not called
 
@@ -252,13 +252,20 @@ python -m src.cli ask "What is the CEO's annual salary?" --role admin
 
 Output of `ask`: the answer, the source pages, and one line with the guard decision.
 
-Docker commands: TODO(Fer) once compose exists.
+Docker commands (`run --rm`: it is a CLI, not a server, so no container stays alive):
+
+```bash
+docker compose run --rm app ingest
+docker compose run --rm app ask "What is the remote work policy?"
+```
+
+TODO(Fer): confirm once `docker-compose.yml` exists.
 
 ## 8. Out of scope
 
 - Authentication. The role is a CLI flag: it demonstrates the retrieval filter, it is not access control.
 - Web UI, multiple documents, streaming, retrieval quality metrics.
-- TODO(Fer): summarization of Section 5 (see S6), in or out?
+- Summarization of Section 5 (S6). Listed in the README as a next step.
 
 ## 9. Definition of done
 
@@ -266,7 +273,7 @@ Docker commands: TODO(Fer) once compose exists.
 - [ ] `ingest` builds the Chroma store from `data/handbook.pdf`
 - [ ] A normal question returns an answer with source pages
 - [ ] Every BLOCK case returns the refusal with zero retriever calls and zero LLM calls
-- [ ] V1, V2 and V3 pass against the real store
+- [ ] V1 to V4 pass against the real store
 - [ ] `pytest` is green inside the container
 - [ ] `PROMPT_LOG.md` covers every phase and every real debugging episode
 - [ ] The demo video is in `demo/` and under 100 MB
