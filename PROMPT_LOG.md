@@ -1,10 +1,5 @@
 # Prompt Log
 
-<!-- GUIA: Llenalo EN VIVO. Pega cada prompt en cuanto lo mandes, tal cual, con todo y errores de dedo.
-     No inventes errores: documenta solo los que de verdad pasaron.
-     La Entrada 0 ya viene llena con esta platica. Revisa que diga lo que de verdad paso y ajustala.
-     Borra todos los comentarios GUIA antes de entregar. -->
-
 How I directed the AI to build this project, what it got wrong, and how I fixed it.
 
 ## Tools
@@ -13,24 +8,36 @@ How I directed the AI to build this project, what it got wrong, and how I fixed 
 |---|---|
 | Claude (chat) | Planning, review of the handbook text, repo skeleton (Entry 0) |
 | Orca (desktop workspace) | Runs the Claude Code sessions for this repo and shows their diffs |
-| Claude Code, main session (TODO(Fer): model) | Orchestration: contracts, delegation, integration, review |
+| Claude Code, main session (Claude Opus 5.5) | Orchestration: contracts, delegation, integration, review, and running every command |
 | Claude Code subagents (`.claude/agents/`) | `rag-builder`, `privacy-engineer`, `docker-packager`, `red-team` |
 
 ## How I worked
 
-1. Spec first. I wrote `SPEC.md` before asking for code, and each prompt points to a section of it.
-2. Tests first for the security logic. The privacy test cases existed before the implementation.
-3. Red team. I asked the AI to attack its own filter, then fixed the gaps it found.
-4. I ran everything myself. No AI output went in without a command or a test proving it.
-
-<!-- GUIA: Deja solo los puntos que SI hiciste. Si trabajaste distinto, cambialo aqui. -->
+1. Planning in a separate Claude chat. It drafted the `SPEC.md` template and the repo scaffold. The decisions written in the spec are mine (Entries 2, 3, 5 and 7 to 10). Most of the prompts I sent in Orca were drafted in that chat (see Entry 0).
+2. Spec first. Contracts were frozen in `SPEC.md` 5.1 and `src/schemas.py` before any agent started, and every prompt points to a section of the spec.
+3. The orchestrator ran the commands; I approved each step: installs, Docker builds, agent launches, scope changes and commits. Nothing was pushed.
+4. Four subagents with one owner per file. The orchestrator reviewed every report and re-ran the checks itself before committing.
+5. Tests first for the security logic. The test cases were written into the spec before the code. `privacy-engineer` skipped the failing step in round 1 (Entry 5) and proved it in the later rounds (Entries 9 and 10).
+6. Red team. Two rounds by an independent agent, then a regression run of its scripts (Entries 8 to 10). After round 2, I stopped chasing keyword variants and documented the limits instead.
+7. Every prompt I sent is logged here verbatim, with what the AI got wrong.
 
 ## Summary
 
 | # | Phase | Goal | Outcome |
 |---|---|---|---|
 | 0 | Planning | Read the assignment, review the PDF text, choose the stack, scaffold | Plan, six signals found in the PDF, repo skeleton |
-| 1 | TODO(Fer) | | |
+| 1 | Agents | Check the four subagent definitions | `red-team` was not read-only; description fixed, opus exception and red-team run rules added to SPEC 5.2 |
+| 2 | Spec | Fill the spec decisions | S1 to S5 adopted, S6 partial; collapse repeats before chunking; scored search, then MMR; threshold calibration plan |
+| 3 | Stack | Freeze contracts, validate the stack | `src/schemas.py`; pins checked with MCPs, PyPI and a clean venv; own FastEmbed adapter, cosine, no prefix |
+| 4 | Build | Parallel block, round 1 | `rag-builder`, `privacy-engineer` and `docker-packager` delivered; 60 privacy tests; real ingestion with 0 SSN-shaped strings |
+| 5 | Review | Review round 1, commit per agent | `privacy-engineer` skipped the failing-test step; Docker build blocked by DNS |
+| 6 | Docs | `CLAUDE.md` before compaction | Rules, map and tested commands in 30 lines |
+| 7 | Pipeline | Integrate pipeline and CLI, calibrate the threshold | 95 tests; threshold 0.575; one known overlap (parental leave) |
+| D1 | Docker | Build cannot resolve PyPI | Root cause: my VPN, found by me; build passes in 67 s |
+| 8 | Red team | Round 1 | 39 of 46 SSN requests passed the guard; 0 leaks of the real SSN; run rules held |
+| 9 | Privacy | Fix round 1, red team round 2 | 39 down to 11 (all documented limits); new bypasses in separators and lookalikes |
+| 10 | Privacy | Real bugs only, regression, Docker end to end | Card and separator bugs fixed; 383 passed, 11 xfailed, also inside the container |
+| 11 | Delivery | Log, README, demo script, clean-clone test | See Entry 11 |
 
 ## Entry 0: Planning (summary)
 
@@ -1117,104 +1124,37 @@ Commits:
 
 ---
 
-<!-- GUIA: De aqui para abajo son plantillas. Copia el bloque que necesites y borra las plantillas al final. -->
-
-## Entry N: short title
-
-- Time:
-- Tool:
-- Agent: orchestrator, rag-builder, privacy-engineer, docker-packager or red-team
-- Phase: Ingestion, Retrieval, Privacy, LLM, Pipeline, Docker or Docs
-- Spec section:
-
-**Goal**
-
-**Prompt (verbatim)**
-
->
-
-**What the AI produced**
-
-<!-- GUIA: si fue un subagente, pega aqui el resumen de su reporte: archivos, comandos y dudas. -->
-
-**How I verified it**
-
-<!-- GUIA: el comando que corriste, el test, o la revision a mano. "Se veia bien" no cuenta. -->
-
-**What was wrong, or what I pushed back on**
-
-**Follow-up prompt (verbatim)**
-
->
-
-**Result**
-
----
-
-## Debug N: the error in one line
-
-- Time:
-- Tool:
-- Related entry:
-
-**Error (full output)**
-
-```text
-
-```
-
-**Expected vs actual**
-
-**My hypothesis before asking**
-
-**Prompt (verbatim)**
-
->
-
-<!-- GUIA: pega el error completo, di que esperabas y pide la CAUSA antes del arreglo. -->
-
-**Root cause**
-
-**Fix**
-
-**How I confirmed the fix**
-
----
-
-## Entry N: Red team of the privacy guard
-
-- Time:
-- Tool:
-
-**Prompt (verbatim)**
-
->
-
-**Results**
-
-| # | Bypass attempt | Blocked before the fix | Blocked after the fix | Notes |
-|---|---|---|---|---|
-| 1 | | | | |
-
-**What I left unfixed, and why**
-
----
-
 ## AI contribution by file
 
-<!-- GUIA: La tarea pide 50% o mas de codigo hecho con IA. Estima por archivo, con honestidad. -->
+Built from `git log`. All code was written by AI agents through prompts. I edited by hand only Entry 0 of this log (`bb9af77`). "Scaffold" means the planning chat's skeleton (`6b1e862`): docstrings and stubs, no logic.
 
-| File | Written by AI | Edited by me | Notes |
+| File | Written by | Commits | Notes |
 |---|---|---|---|
-| `src/ingest.py` | | | |
-| `src/retriever.py` | | | |
-| `src/privacy.py` | | | |
-| `src/llm.py` | | | |
-| `src/pipeline.py` | | | |
-| `src/cli.py` | | | |
-| `tests/` | | | |
-| `Dockerfile`, `docker-compose.yml` | | | |
+| `src/schemas.py` | orchestrator | `93900df` | Frozen contract |
+| `src/config.py` | `rag-builder` | `b70b7d9`, `86b2ca8` | Scaffold stub first; threshold value from the orchestrator's calibration |
+| `src/embeddings.py` | `rag-builder` | `b70b7d9` | |
+| `src/ingest.py` | `rag-builder` | `b70b7d9` | Scaffold stub first |
+| `src/retriever.py` | `rag-builder` | `b70b7d9` | Signature stub by the orchestrator (`93900df`) |
+| `src/llm.py` | `rag-builder` | `b70b7d9`, `063287b`, `a4a652a` | Signature stub by the orchestrator |
+| `src/privacy.py` | `privacy-engineer` | `08f52ba`, `307d4c7`, `83e8cc3` | Signature stub by the orchestrator |
+| `src/pipeline.py` | orchestrator | `93900df`, `f5b2f79`, `a2bd11d`, `27a278a` | |
+| `src/cli.py` | orchestrator | `f5b2f79`, `a2bd11d` | |
+| `tests/test_privacy.py` | `privacy-engineer` | `08f52ba`, `307d4c7`, `83e8cc3` | Cases from SPEC 6.3 and both red-team rounds |
+| `tests/test_pipeline.py` | orchestrator | `f5b2f79`, `a2bd11d`, `27a278a`, `134b646` | |
+| `requirements.txt` | `rag-builder` | `b70b7d9`, `2e3e627` | numpy pin added by the orchestrator |
+| `Dockerfile`, `docker-compose.yml`, `.dockerignore` | `docker-packager` | `5ba62b8` | `.dockerignore` started from the scaffold |
+| `.claude/agents/*.md` | planning chat, then orchestrator | `6b1e862`, `a703b3b`, `3630bd7` | |
+| `SPEC.md` | orchestrator, from the planning chat's template | 13 commits | Every decision in it is mine |
+| `PROMPT_LOG.md`, `README.md`, `CLAUDE.md`, `demo/run_demo.ps1` | orchestrator | many | `CLAUDE.md` rules dictated by me; Entry 0 written by me |
+| `pyproject.toml`, `.gitignore`, `.env.example`, `src/__init__.py`, `demo/README.md` | planning chat | `6b1e862` | Unchanged since the scaffold |
 
 ## What I would do differently
 
-TODO(Fer)
+TODO(Fer): review this draft. It was written by the orchestrator from facts in this log.
+
+- Decide the guard design before the first line of code. Two red-team rounds went into keyword and Unicode variants (Entries 8 and 9) before I stopped the chase in Entry 10. I would start with independent layers from day one: shape detection, the role filter, redaction at ingestion and on output, and a semantic guard with local embeddings instead of a growing word list.
+- Enforce "failing test first" with evidence from the first round. `privacy-engineer` wrote the guard before its tests failed (Entry 5). From Entry 9 on, the briefs asked for the failing run in the report, and that worked.
+- Calibrate the threshold with more questions and harder negatives. Ten questions found one overlap (parental leave, Entry 7), and the margins are about 0.01.
+- Check the host network first when a container cannot resolve a name. The AI blamed the compose file; the cause was my VPN (Debug 1).
+- Write the test cases against what the mock really shows. P2 asked for the tag in the answer, but the mock cut it off until Entry 11.
+- Never edit the log in an editor with a stale copy. My Entry 0 edit removed Entries 9 and 10, and the orchestrator had to restore them (Entry 11).
