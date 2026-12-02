@@ -98,7 +98,30 @@ The order is the security property. Step 1 runs before anything else.
 | Redaction point | At ingestion and again before the LLM | The value is never stored. The second pass covers mistakes in the first |
 | Role source | `--role` flag, default `employee` | Demonstrates the filter. It is not authentication (see section 8) |
 | PDF location | `data/handbook.pdf`, committed to the repo | A fresh clone must work with no extra steps. Its SSN has area number 000, which is invalid, so the value is synthetic |
-| Dependency versions | Pinned in `requirements.txt` | LangChain import paths change between versions |
+| Dependency versions | Pinned in `requirements.txt`, values in "Validated stack" below | LangChain import paths change between versions |
+
+Validated stack, 2026-12-02. Sources: Hugging Face and Context 7 MCPs, the LangChain API reference, PyPI for versions and release dates, and an import test in a clean venv on Python 3.13. Only library and model names were sent to these services, never handbook text.
+
+| Package | Pin | Released | Imports used |
+|---|---|---|---|
+| `langchain-core` | 1.8.4 | 2026-11-19 | `from langchain_core.embeddings import Embeddings`, `from langchain_core.vectorstores.utils import maximal_marginal_relevance` |
+| `langchain-chroma` | 1.2.0 | 2026-11-23 | `from langchain_chroma import Chroma` |
+| `langchain-text-splitters` | 1.2.0 | 2026-11-23 | `from langchain_text_splitters import RecursiveCharacterTextSplitter` |
+| `chromadb` | 1.5.9 | 2026-05-05 | Through `langchain-chroma` (needs `chromadb>=1.5.5`) |
+| `fastembed` | 0.9.1 | 2026-10-24 | `from fastembed import TextEmbedding` |
+| `pypdf` | 7.1.1 | 2026-11-18 | `from pypdf import PdfReader` |
+| `pytest` | 9.2.0 | 2026-10-27 | Tests only. Not part of the import test |
+
+Rules and findings:
+
+- Seven-day rule: each pin is the newest release published before 2026-11-25. Skipped as too new: `langchain-core` 1.8.5 (2026-11-25) and `pypdf` 7.2.0 (2026-11-26).
+- Indirect dependencies follow the same rule: install with `pip install --uploaded-prior-to 2026-11-25T00:00:00Z` (pip 26.0 or newer). The import test was installed this way.
+- `BAAI/bge-small-en-v1.5` is FastEmbed's default model and is listed by `TextEmbedding.list_supported_models()` under that exact name. MIT license, 384 dimensions. FastEmbed downloads the model on first use, so the Docker image must download it at build time (`cache_dir` or `FASTEMBED_CACHE_PATH`) and load it at run time with `local_files_only=True`.
+- No PyTorch in the environment. The clean venv weighs about 465 MB, mostly `chromadb` and its server dependencies.
+- `langchain-community` is not used: the official docs mark it as no longer maintained, and that is where `FastEmbedEmbeddings` lives. Proposed instead: a small adapter in `src/` that implements `Embeddings` on top of `TextEmbedding`. TODO(Fer): approve the adapter or choose another option.
+- Chroma uses `l2` distance by default. Create the collection with cosine distance (`collection_metadata={"hnsw:space": "cosine"}`), so scores are comparable with the calibrated threshold.
+- Retrieval order: embed the question once, call `similarity_search_by_vector_with_relevance_scores` with the role filter, drop candidates below the threshold, then call `maximal_marginal_relevance` on the rest. MMR needs the candidates' vectors: `Chroma.similarity_search_with_vectors` exists but was not tested; re-embedding up to 20 candidates is the fallback.
+- Not confirmed: whether bge needs an instruction prefix on questions. FastEmbed's base `query_embed` adds none. Check before calibrating the threshold.
 
 ### 5.1 Contracts between modules
 
