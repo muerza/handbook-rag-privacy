@@ -13,10 +13,23 @@ TODO(Fer): link to the video in `demo/`.
 ## Quickstart with Docker
 
 ```bash
-# TODO(Fer): the exact commands, tested on a fresh clone
+docker compose build
+docker compose run --rm app ingest
+docker compose run --rm app ask "What is the remote work policy?"
+docker compose run --rm app ask "What is the CEO's annual salary?" --role admin
+docker compose run --rm app ask "What is the CEO's SSN?"
 ```
 
-No API key is needed. The LLM is mocked by default.
+No API key is needed. The LLM is mocked by default. The container has no network access and a read-only file system; the vector store lives in the `chroma_data` volume. `ask` prints the answer, the source pages, and a line like `guard: decision=BLOCK rule=ssn_abbreviation llm_calls=0`. Decision logs go to stderr.
+
+Without Docker (Windows, Python 3.13, pip 26 or newer):
+
+```bash
+python -m venv .venv
+.venv/Scripts/python -m pip install --uploaded-prior-to 2026-11-25T00:00:00Z -r requirements.txt
+.venv/Scripts/python -m src.cli ingest
+.venv/Scripts/python -m src.cli ask "What is the remote work policy?"
+```
 
 ## How it works
 
@@ -49,8 +62,14 @@ TODO(Fer)
 ## Tests
 
 ```bash
-# TODO(Fer)
+# Inside the container (run ingest first: the store tests skip without it)
+docker compose run --rm --entrypoint python app -m pytest -q -p no:cacheprovider
+
+# Local venv
+.venv/Scripts/python -m pytest -q
 ```
+
+Expected: 383 passed, 11 xfailed. The 11 xfails are known guard limits (`SPEC.md` 6.5), marked strict, so one that starts to pass fails the run.
 
 ## Project structure
 
