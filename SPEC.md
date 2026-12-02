@@ -210,7 +210,15 @@ Rules for each `red-team` run. Bash lets it change files even without Write or E
 4. Any change is a finding. Save `git diff` and the list of new or changed files as evidence in the report before undoing anything.
 5. Undo tracked changes with `git restore`. Never run `git clean` blindly: run `git clean -n` first, show the list to Fer, and delete only after Fer approves.
 
-TODO(Fer): rewrite the reasons in your own words, or change the split.
+What the split did in this build (draft written by the orchestrator from `PROMPT_LOG.md`):
+
+- Builder and attacker apart: `privacy-engineer`'s 60 tests passed, yet `red-team` round 1 got 39 of 46 SSN requests past the guard (Entry 8). A fresh attacker found what the builder's own tests did not cover.
+- No Write or Edit for `red-team`, plus the run rules: in both rounds, `git status --porcelain --ignored` and the store content were identical before and after the run (Entries 8 and 9).
+- The orchestrator reviews every report. It caught `docker-packager` running a command outside its brief (Entry 4) and `privacy-engineer` skipping the failing-test step (Entry 5), and it re-ran the high findings itself before reporting them (Entries 8 and 9).
+- One owner per file: changes outside an agent's files went to the owner, for example the threshold value in `src/config.py` (Entry 7) and the guard log line in `src/privacy.py` (Entry 10).
+- Opus for `red-team`: round 2 still found new bypasses in the areas just fixed (Entry 9).
+
+TODO(Fer): review this draft and rewrite the reasons in your own words, or change the split.
 
 ## 6. Privacy layer
 
