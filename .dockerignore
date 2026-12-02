@@ -1,0 +1,14 @@
+.git
+.gitignore
+.claude
+.venv
+venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.env
+chroma_db
+demo
+*.mp4
+*.mov
