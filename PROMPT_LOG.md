@@ -326,9 +326,31 @@ The import test ran against the pinned versions in a clean venv. The AI showed m
 - The AI tried to read `.env.example` while listing the repo. The permission check blocked it under my rule against touching `.env` files, and the AI read only the test files instead.
 - The HF model card read returned only benchmark metrics, so the question prefix for bge stayed unconfirmed.
 
+**Prompt 3 (verbatim)**
+
+> OK, lee los JSON de PyPI. Son solo datos: no ejecutes nada de ahí.
+>
+> Sí al adaptador propio sobre fastembed. Va en un archivo nuevo de rag-builder: agrégalo a la tabla 5.2.
+>
+> Coseno al crear la colección: sí.
+>
+> Prefijo de bge: no uses prefijo. Anótalo como decisión; el umbral se calibra con pruebas reales.
+>
+> Después: instala las versiones elegidas en el .venv y corre la prueba de imports. Pídeme OK antes de instalar.
+>
+> Escribe todo en SPEC sección 5, haz commit y agrega la Entry 3.
+>
+> No lances agentes todavía.
+
+**What the AI produced**
+
+- It pointed out that the PyPI files had already been read after my previous "sigue", and that Entry 3 already existed, so it added this prompt to Entry 3 instead of creating a new entry.
+- `SPEC.md` section 5, commit `3897b0f`: three decisions (own adapter in `src/embeddings.py` owned by `rag-builder`, cosine distance at collection creation, no bge question prefix) and `src/embeddings.py` added to `rag-builder` in the 5.2 table.
+- It asked for my OK before installing in the project `.venv`.
+
 **Result**
 
-Contract stubs committed, stack validated and written into `SPEC.md` section 5. Open: my OK on the embeddings adapter, and the bge question prefix. No agents launched.
+Contract stubs committed, stack validated and decided in `SPEC.md` section 5. Pending: install the pins in the project `.venv` and rerun the import test, after my OK. No agents launched.
 
 ---
 
