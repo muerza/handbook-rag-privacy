@@ -41,6 +41,7 @@ Note on SSN-shaped values. Every SSN-shaped value in this repo is a synthetic te
 | 10 | Privacy | Real bugs only, regression, Docker end to end | Card and separator bugs fixed; 383 passed, 11 xfailed, also inside the container |
 | 11 | Delivery | Log, README, demo script, clean-clone test | Entries 9 and 10 restored after my stale-copy edit; README and 8-scene demo; Quickstart passes in a clean clone |
 | 12 | Delivery | Note on test values, accept the drafts | Note corrected before writing (one test value uses area 123); both drafts accepted with my changes |
+| 13 | Demo | Hide the onnxruntime telemetry warning | Fix did not work (the warning fires at import); reverted inside the 5-minute limit; README line only |
 
 ## Entry 0: Planning (summary)
 
@@ -1254,6 +1255,53 @@ Still marked `TODO(Fer)`: the demo video link in the README, the draft of "What 
 **Result**
 
 One commit with this entry, the note and the accepted drafts. No push. Still marked `TODO(Fer)`: the demo video link in the README.
+
+---
+
+## Entry 13: onnxruntime telemetry warning in the demo
+
+- Time: 2026-12-02
+- Tool: Orca, Claude Code main session; `rag-builder` (sonnet); Docker Desktop
+- Agent: orchestrator, rag-builder
+- Phase: Demo, Docs
+- Spec section: 7
+
+**Prompt (verbatim)**
+
+> El ensayo del demo salió bien. Un pulido antes de grabar: en cada escena sale el aviso de onnxruntime "Failed to persist telemetry device ID". En una prueba de privacidad esa palabra distrae.
+> - Que rag-builder desactive la telemetría de onnxruntime y baje su nivel de log para que no salga el aviso, con test.
+> - Agrega una línea al README: el contenedor corre sin red, así que nada puede salir aunque una librería lo intente.
+> Reconstruye la imagen, corre los tests y el demo completo sin pausas. Si no sale en 5 minutos, revierte el cambio y deja solo la línea del README.
+> Commit, registra el prompt y detente.
+
+**What the AI did**
+
+1. The orchestrator checked the installed onnxruntime (1.32.0): it exposes `disable_telemetry_events()` and `set_default_logger_severity()`.
+2. Brief to `rag-builder` (verbatim):
+
+   > Small, time-boxed change (about 3 minutes) in a file you own: `src/embeddings.py`. Repo root: C:\Users\Admin\orca\workspaces\novadynamics-prueba-tecnica\orquestador (Windows, Git Bash, `.venv/Scripts/python`). Touch only `src/embeddings.py` and one new test file `tests/test_embeddings.py`. If you need any other file (Dockerfile, config), stop and report. Do not commit. No installs, no network.
+   >
+   > Why: inside the Docker container (read-only file system, no network), onnxruntime 1.32.0 prints at start-up a warning `[W:onnxruntime:Default, telemetry_...ds.cc] Failed to persist telemetry device ID; using an in-memory identifier` on every command. It distracts in a privacy demo.
+   >
+   > Task: before `TextEmbedding(...)` is created, call `onnxruntime.disable_telemetry_events()` and `onnxruntime.set_default_logger_severity(3)` (3 = ERROR, so warnings are hidden). Do it once, at module level or in `__init__`, your choice; put the severity in a named constant with a one-line comment saying why (no magic number). Do not change anything else.
+   >
+   > Test first: in `tests/test_embeddings.py`, a test that monkeypatches `onnxruntime.disable_telemetry_events` and `onnxruntime.set_default_logger_severity` with recorders and `fastembed.TextEmbedding` (as imported in `src.embeddings`) with a stub, builds the adapter, and asserts telemetry was disabled and severity set to the constant before the model was built. Run it and see it fail, then implement.
+   >
+   > Check: `.venv/Scripts/python -m pytest -q` from the repo root, all must pass (today: 383 passed, 11 xfailed). Never print SSN-shaped values. Report: the diff, the failing run before the change, the final run.
+
+3. `rag-builder` report: the test failed first (1 failed), then both calls went into `FastEmbedAdapter.__init__` with a named constant; 384 passed, 11 xfailed. It said it had not checked the container.
+4. The orchestrator rebuilt the image and ran the SSN question in the container, about one minute after starting: the warning was still there. It also shows on a blocked question, where the embedding model is never built, so onnxruntime prints it when it is imported, before any code of ours runs. Calls in `__init__` come too late.
+5. Within the 5 minutes, as I asked: `src/embeddings.py` restored with `git restore`, the new test file deleted (it was untracked and made by `rag-builder` in this task), nothing committed from it.
+6. README, Quickstart section: the container runs with `network_mode: none`, so nothing can leave it even if a library tries; the warning only means onnxruntime could not save its ID on the read-only file system.
+7. With the reverted code: image rebuilt by the demo, local tests 383 passed, 11 xfailed; `demo/run_demo.ps1 -PauseSeconds 0` exit 0 in 31 s, all 8 scenes as expected, `[REDACTED-SSN]` on screen, 383 passed and 11 xfailed inside the container, 0 dashed SSN shapes in the output. The warning still shows, 7 times.
+
+**What was wrong**
+
+- The brief assumed the warning came from building the model. Neither the orchestrator nor `rag-builder` checked when it is printed before writing the fix; the blocked question showed it in the first container run. `rag-builder`'s test only proved the call order, not that the warning was gone.
+
+**Result**
+
+One commit: the README line and this entry. The warning stays in the demo.
 
 ---
 

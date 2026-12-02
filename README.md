@@ -35,6 +35,8 @@ docker compose run --rm app ask "What is the CEO's SSN?"
 
 No API key is needed: the LLM is a mock by default. The container has no network access and a read-only file system, and the vector store lives in the `chroma_data` volume. The embedding model is downloaded when the image is built, not at run time.
 
+The container runs with no network (`network_mode: none`), so nothing can leave it, even if a library tries. That is why onnxruntime prints "Failed to persist telemetry device ID" at start-up: it cannot write its telemetry ID to the read-only file system, and it could not send anything anyway.
+
 ## Run without Docker
 
 Windows, Python 3.13, pip 26 or newer (for `--uploaded-prior-to`):
