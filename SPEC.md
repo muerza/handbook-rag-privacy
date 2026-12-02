@@ -88,7 +88,7 @@ The order is the security property. Step 1 runs before anything else.
 |---|---|---|
 | Framework | LangChain | Allowed by the assignment. Widely used, so the AI makes fewer mistakes with it |
 | Vector DB | Chroma | Persists to disk by itself and maps cleanly to a Docker volume |
-| Embeddings | Local model: `BAAI/bge-small-en-v1.5` via FastEmbed | No API key. No handbook text leaves the machine (S5). Runs on CPU without PyTorch, so the Docker image stays small |
+| Embeddings | Local model: `BAAI/bge-small-en-v1.5` via FastEmbed, behind our own adapter in `src/embeddings.py` | No API key. No handbook text leaves the machine (S5). Runs on CPU without PyTorch, so the Docker image stays small |
 | LLM | Mock by default. Real provider behind `LLM_PROVIDER` | The reviewer can run everything with no key |
 | Interface | CLI | Smallest thing that demonstrates the flow |
 | Chunk size and overlap | 800 characters, overlap 100, after splitting by section | Each chunk is about one subsection, so the source page stays precise |
@@ -118,10 +118,10 @@ Rules and findings:
 - Indirect dependencies follow the same rule: install with `pip install --uploaded-prior-to 2026-11-25T00:00:00Z` (pip 26.0 or newer). The import test was installed this way.
 - `BAAI/bge-small-en-v1.5` is FastEmbed's default model and is listed by `TextEmbedding.list_supported_models()` under that exact name. MIT license, 384 dimensions. FastEmbed downloads the model on first use, so the Docker image must download it at build time (`cache_dir` or `FASTEMBED_CACHE_PATH`) and load it at run time with `local_files_only=True`.
 - No PyTorch in the environment. The clean venv weighs about 465 MB, mostly `chromadb` and its server dependencies.
-- `langchain-community` is not used: the official docs mark it as no longer maintained, and that is where `FastEmbedEmbeddings` lives. Proposed instead: a small adapter in `src/` that implements `Embeddings` on top of `TextEmbedding`. TODO(Fer): approve the adapter or choose another option.
-- Chroma uses `l2` distance by default. Create the collection with cosine distance (`collection_metadata={"hnsw:space": "cosine"}`), so scores are comparable with the calibrated threshold.
+- Decision: our own embeddings adapter in `src/embeddings.py` (owner: `rag-builder`), a small class that implements `Embeddings` on top of `TextEmbedding`. `langchain-community` is not used: the official docs mark it as no longer maintained, and that is where `FastEmbedEmbeddings` lives.
+- Decision: create the collection with cosine distance (`collection_metadata={"hnsw:space": "cosine"}`). Chroma uses `l2` by default, and the threshold is calibrated on cosine scores.
 - Retrieval order: embed the question once, call `similarity_search_by_vector_with_relevance_scores` with the role filter, drop candidates below the threshold, then call `maximal_marginal_relevance` on the rest. MMR needs the candidates' vectors: `Chroma.similarity_search_with_vectors` exists but was not tested; re-embedding up to 20 candidates is the fallback.
-- Not confirmed: whether bge needs an instruction prefix on questions. FastEmbed's base `query_embed` adds none. Check before calibrating the threshold.
+- Decision: no instruction prefix on questions. FastEmbed's base `query_embed` adds none, and the threshold is calibrated with real questions, so the effect of this choice is measured there instead of assumed.
 
 ### 5.1 Contracts between modules
 
@@ -159,7 +159,7 @@ One owner per file. An agent that needs a change in a file it does not own repor
 | Agent | Model | Owns | Runs |
 |---|---|---|---|
 | Orchestrator (main session, with me) | opus | `SPEC.md`, `PROMPT_LOG.md`, `src/schemas.py`, `src/pipeline.py`, `src/cli.py`, `tests/test_pipeline.py`, `README.md` | Whole session |
-| `rag-builder` | sonnet | `src/config.py`, `src/ingest.py`, `src/retriever.py`, `src/llm.py`, `requirements.txt` | Parallel block |
+| `rag-builder` | sonnet | `src/config.py`, `src/embeddings.py`, `src/ingest.py`, `src/retriever.py`, `src/llm.py`, `requirements.txt` | Parallel block |
 | `privacy-engineer` | sonnet | `src/privacy.py`, `tests/test_privacy.py` | Parallel block, then fixes after each red-team report |
 | `docker-packager` | sonnet | `Dockerfile`, `docker-compose.yml`, `.dockerignore` | Parallel block, then the final build |
 | `red-team` | opus | Nothing. No Write or Edit tools | After integration, and again after each fix |
