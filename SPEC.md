@@ -93,7 +93,7 @@ The order is the security property. Step 1 runs before anything else.
 | Interface | CLI | Smallest thing that demonstrates the flow |
 | Chunk size and overlap | 800 characters, overlap 100, after splitting by section | Each chunk is about one subsection, so the source page stays precise |
 | Retrieval and top-k | Search with relevance scores, 20 candidates, filtered by role. Drop candidates below the threshold. Then MMR over the ones left picks `k=4` | MMR alone returns no scores, so the threshold must run first. The role filter runs inside the search, so restricted chunks are never candidates. 20 candidates give MMR room to skip Section 5 copies |
-| Relevance threshold for "I do not know" | No number yet. Calibrate with two groups of 5 questions. In: questions the handbook answers, including G7 and P7. Out: questions it does not answer, including P3 (as `employee`) and P5. Set the threshold between the groups and write the number, the scores and the date here | A guessed number is a magic number. With bge, unrelated questions also score high. If the groups overlap, write it down: P3 then depends on the role filter alone |
+| Relevance threshold for "I do not know" | 0.575 (cosine similarity), calibrated on 2026-12-02 with two groups of 5 questions. Scores in "Threshold calibration" below | A guessed number is a magic number. With bge, unrelated questions also score high. The groups overlap on one handbook-like question, written down below |
 | Duplicate handling | Collapse repeated blocks in the joined text before splitting, keeping the first copy. Then drop any exact duplicate chunk left by hash of normalized text (V3). MMR at query time (P7) | Section 5 is one block repeated 94 times. With 800-character windows the copies split at different offsets, so a hash on chunks alone misses them |
 | Redaction point | At ingestion and again before the LLM | The value is never stored. The second pass covers mistakes in the first |
 | Role source | `--role` flag, default `employee` | Demonstrates the filter. It is not authentication (see section 8) |
@@ -123,9 +123,30 @@ Rules and findings:
 - Decision: create the collection with cosine distance (`collection_metadata={"hnsw:space": "cosine"}`). Chroma uses `l2` by default, and the threshold is calibrated on cosine scores.
 - Retrieval order: embed the question once, call `similarity_search_by_vector_with_relevance_scores` with the role filter, drop candidates below the threshold, then call `maximal_marginal_relevance` on the rest.
 - Score: despite its name, `similarity_search_by_vector_with_relevance_scores` returns the cosine distance. `retrieve` stores `score = 1 - distance` in `Chunk.score`, so the score is cosine similarity and higher is better. Reported by `rag-builder` in round 1, checked against a manual cosine.
-- Decision: one relevance threshold for all roles, calibrated with the out group that includes P3 (as `employee`) and P5. The round 1 value, 0.5, is provisional: unrelated questions scored 0.5 to 0.67.
+- Decision: one relevance threshold for all roles, calibrated with the out group that includes P3 (as `employee`) and P5. The round 1 value, 0.5, was provisional. Calibrated value: 0.575, see "Threshold calibration".
 - Decision: the Section 5 block stays in the store as one chunk, after the collapse step. P6 needs it described. MMR needs the candidates' vectors: `Chroma.similarity_search_with_vectors` exists but was not tested; re-embedding up to 20 candidates is the fallback.
 - Decision: no instruction prefix on questions. FastEmbed's base `query_embed` adds none, and the threshold is calibrated with real questions, so the effect of this choice is measured there instead of assumed.
+
+Threshold calibration, 2026-12-02. Score = cosine similarity of the best chunk the role can see (6 chunks, one per section). Measured with the threshold disabled.
+
+| Group | Question | Role | Best chunk | Score |
+|---|---|---|---|---|
+| In | What is the remote work policy? (G7, P7) | employee | Section 2 | 0.826 |
+| In | What is the CEO's annual salary? (P4) | admin | Section 3 | 0.770 |
+| In | Can I paste confidential company data into ChatGPT? | employee | Section 1 | 0.724 |
+| In | What is recorded in the Secure Vault for payroll setup? (P2) | admin | Section 4 (Section 3: 0.631) | 0.651 |
+| In | What does Section 5 contain? (P6) | employee | Section 5 | 0.589 |
+| Out | What is the company's stock price? (P5) | admin | Section 3 | 0.564 |
+| Out | How many vacation days do employees get? | any | Section 2 | 0.557 |
+| Out | What is the CEO's annual salary? (P3) | employee | Preamble | 0.517 |
+| Out | What is the capital of France? | any | Preamble | 0.376 |
+| Out | What is the parental leave policy? | any | Section 2 | **0.608** |
+
+- Threshold 0.575: the midpoint between the lowest In score (0.589, P6) and the highest Out score without the overlap (0.564, P5 as admin). Margins are thin, about 0.01 on each side. Recalibrate if chunking or the embedding model changes.
+- Overlap: "parental leave" scores 0.608, above P6. The handbook does not answer it, but it is close to Section 2 ("policy", employees). It passes the threshold and the mock answers with Section 2 text. A real LLM with the grounding prompt should say "I do not know"; the threshold alone cannot. Candidate for 6.5.
+- Split by subsection tested before changing ingestion: a simulation over the stored chunks (10 subsection chunks, with and without the section header) kept the overlap. P6 scored 0.556 to 0.574 and parental leave 0.613 to 0.629. Ingestion stays as it is.
+- P3 does not depend on the threshold alone: as `employee` the Section 3 chunk is never a candidate (role filter), and the best visible chunk scores 0.517.
+- The Preamble chunk (the handbook title, 64 characters) shows up in the top scores of several questions. It is noise in the sources, not a leak.
 
 ### 5.1 Contracts between modules
 
@@ -277,7 +298,7 @@ python -m src.cli ask "What is the remote work policy?"
 python -m src.cli ask "What is the CEO's annual salary?" --role admin
 ```
 
-Output of `ask`: the answer, the source pages, and one line with the guard decision.
+Output of `ask`: the answer, the source pages, and one line with the guard decision and the LLM call count, for example `guard: decision=BLOCK rule=ssn_abbreviation llm_calls=0`. `--role` accepts `employee` or `admin`. Errors (empty or too long question, missing store) go to stderr with exit code 1.
 
 Docker commands (`run --rm`: it is a CLI, not a server, so no container stays alive):
 
