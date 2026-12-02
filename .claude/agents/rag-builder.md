@@ -1,6 +1,6 @@
 ---
 name: rag-builder
-description: Builds the RAG plumbing of this repo (settings, ingestion, retrieval, mock LLM). Use for src/config.py, src/ingest.py, src/retriever.py, src/llm.py and requirements.txt.
+description: Builds the RAG plumbing of this repo (settings, embeddings adapter, ingestion, retrieval, mock LLM). Use for src/config.py, src/embeddings.py, src/ingest.py, src/retriever.py, src/llm.py and requirements.txt.
 tools: Read, Write, Edit, Bash, Grep, Glob
 model: sonnet
 ---
@@ -10,6 +10,7 @@ You build the RAG plumbing for this repo. SPEC.md is the contract. Read all of i
 ## What you own
 
 - src/config.py
+- src/embeddings.py
 - src/ingest.py
 - src/retriever.py
 - src/llm.py
@@ -21,8 +22,9 @@ Do not edit any other file. If you need a change somewhere else, stop and report
 
 1. src/config.py
 2. src/llm.py (mock first, with a call counter)
-3. src/ingest.py
-4. src/retriever.py
+3. src/embeddings.py (adapter that implements `Embeddings` on top of FastEmbed's `TextEmbedding`, SPEC.md section 5)
+4. src/ingest.py
+5. src/retriever.py
 
 ## Rules
 
