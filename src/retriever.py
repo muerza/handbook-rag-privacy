@@ -7,3 +7,10 @@ Contract (SPEC.md, section 4, step 2):
 
 TODO: implement.
 """
+
+from src.schemas import Chunk
+
+
+def retrieve(question: str, role: str, k: int) -> list[Chunk]:
+    """Return up to k chunks the role may see, above the relevance threshold (SPEC.md, section 5)."""
+    raise NotImplementedError("retrieve: owned by rag-builder, see SPEC.md 5 and 5.1")

@@ -7,3 +7,22 @@
 
 TODO: implement.
 """
+
+from typing import Protocol
+
+from src.schemas import Chunk
+
+
+class LLM(Protocol):
+    """What the pipeline needs from any LLM, mock or real."""
+
+    call_count: int
+
+    def generate(self, question: str, chunks: list[Chunk]) -> str:
+        """Answer the question using only the given chunks as context."""
+        ...
+
+
+def get_llm() -> LLM:
+    """Return the mock LLM by default, or the real provider set in LLM_PROVIDER."""
+    raise NotImplementedError("get_llm: owned by rag-builder, see SPEC.md 5.1")
