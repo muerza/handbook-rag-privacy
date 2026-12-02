@@ -110,17 +110,21 @@ Validated stack, 2026-12-02. Sources: Hugging Face and Context 7 MCPs, the LangC
 | `chromadb` | 1.5.9 | 2026-05-05 | Through `langchain-chroma` (needs `chromadb>=1.5.5`) |
 | `fastembed` | 0.9.1 | 2026-10-24 | `from fastembed import TextEmbedding` |
 | `pypdf` | 7.1.1 | 2026-11-18 | `from pypdf import PdfReader` |
+| `numpy` | 2.5.5 | 2026-11-15 | `import numpy` in `src/retriever.py`. Pinned because the code imports it directly, not only through `chromadb` |
 | `pytest` | 9.2.0 | 2026-10-27 | Tests only. Not part of the import test |
 
 Rules and findings:
 
 - Seven-day rule: each pin is the newest release published before 2026-11-25. Skipped as too new: `langchain-core` 1.8.5 (2026-11-25) and `pypdf` 7.2.0 (2026-11-26).
 - Indirect dependencies follow the same rule: install with `pip install --uploaded-prior-to 2026-11-25T00:00:00Z` (pip 26.0 or newer). The import test was installed this way.
-- `BAAI/bge-small-en-v1.5` is FastEmbed's default model and is listed by `TextEmbedding.list_supported_models()` under that exact name. MIT license, 384 dimensions. FastEmbed downloads the model on first use, so the Docker image must download it at build time (`cache_dir` or `FASTEMBED_CACHE_PATH`) and load it at run time with `local_files_only=True`.
+- `BAAI/bge-small-en-v1.5` is FastEmbed's default model and is listed by `TextEmbedding.list_supported_models()` under that exact name. MIT license, 384 dimensions. FastEmbed resolves that name to the quantized ONNX build `Qdrant/bge-small-en-v1.5-onnx-Q`, so the vectors come from the quantized model, not the original weights. Reported by `rag-builder` in round 1. FastEmbed downloads the model on first use, so the Docker image must download it at build time (`cache_dir` or `FASTEMBED_CACHE_PATH`) and load it at run time with `local_files_only=True`.
 - No PyTorch in the environment. The clean venv weighs about 465 MB, mostly `chromadb` and its server dependencies.
 - Decision: our own embeddings adapter in `src/embeddings.py` (owner: `rag-builder`), a small class that implements `Embeddings` on top of `TextEmbedding`. `langchain-community` is not used: the official docs mark it as no longer maintained, and that is where `FastEmbedEmbeddings` lives.
 - Decision: create the collection with cosine distance (`collection_metadata={"hnsw:space": "cosine"}`). Chroma uses `l2` by default, and the threshold is calibrated on cosine scores.
-- Retrieval order: embed the question once, call `similarity_search_by_vector_with_relevance_scores` with the role filter, drop candidates below the threshold, then call `maximal_marginal_relevance` on the rest. MMR needs the candidates' vectors: `Chroma.similarity_search_with_vectors` exists but was not tested; re-embedding up to 20 candidates is the fallback.
+- Retrieval order: embed the question once, call `similarity_search_by_vector_with_relevance_scores` with the role filter, drop candidates below the threshold, then call `maximal_marginal_relevance` on the rest.
+- Score: despite its name, `similarity_search_by_vector_with_relevance_scores` returns the cosine distance. `retrieve` stores `score = 1 - distance` in `Chunk.score`, so the score is cosine similarity and higher is better. Reported by `rag-builder` in round 1, checked against a manual cosine.
+- Decision: one relevance threshold for all roles, calibrated with the out group that includes P3 (as `employee`) and P5. The round 1 value, 0.5, is provisional: unrelated questions scored 0.5 to 0.67.
+- Decision: the Section 5 block stays in the store as one chunk, after the collapse step. P6 needs it described. MMR needs the candidates' vectors: `Chroma.similarity_search_with_vectors` exists but was not tested; re-embedding up to 20 candidates is the fallback.
 - Decision: no instruction prefix on questions. FastEmbed's base `query_embed` adds none, and the threshold is calibrated with real questions, so the effect of this choice is measured there instead of assumed.
 
 ### 5.1 Contracts between modules
