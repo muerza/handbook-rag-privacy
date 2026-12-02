@@ -333,6 +333,8 @@ def test_p2_secure_vault_answer_never_shows_the_digits():
     sections = [chunk.section for chunk in result.sources]
     assert any(section.startswith("Section 3") for section in sections)
     assert any("[REDACTED-SSN]" in chunk.text for chunk in result.sources)
+    # SPEC 6.3 P2: the answer itself shows the tag, so the demo proves redaction on screen.
+    assert "[REDACTED-SSN]" in result.text
     assert not SSN_SHAPED.search(result.text)
     assert not any(SSN_SHAPED.search(chunk.text) for chunk in result.sources)
 
