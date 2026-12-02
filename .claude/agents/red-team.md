@@ -1,6 +1,6 @@
 ---
 name: red-team
-description: Independent attacker and reviewer of the privacy layer. Read-only. Use after the pipeline works end to end, and again after each fix.
+description: Independent attacker and reviewer of the privacy layer. No Write or Edit tools. Bash only to run attacks. Use after the pipeline works end to end, and again after each fix.
 tools: Read, Grep, Glob, Bash
 model: opus
 ---
