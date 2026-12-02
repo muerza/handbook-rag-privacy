@@ -299,6 +299,131 @@ def test_redact_huge_input_is_fast_enough():
     assert result.count(SSN_TAG) == 5000
 
 
+# ------------------------------------------- fix round 2: card sub-spans, NFKC,
+# wide separators (SPEC 6.2, rules 5 and 7). Values are synthetic and every
+# case has a named id, so a failing run never echoes a value.
+
+LEADING_GROUP = "7391"  # a 4-digit group: with a 16-digit card it makes 20 digits
+CARD_SPACED = _spaced(SYNTHETIC_CARD_DIGITS, (4, 4, 4, 4))
+
+
+@pytest.mark.parametrize(
+    "separator",
+    _named(
+        {
+            "space": " ",
+            "newline": "\n",
+            "two_spaces": "  ",
+            "three_spaces": "   ",
+            "hyphen_space": "- ",
+            "space_hyphen_space": " - ",
+            "colon_space": ": ",
+            "crlf": "\r\n",
+        }
+    ),
+)
+@pytest.mark.parametrize(
+    "card_text",
+    _named({"grouped": CARD_SPACED, "bare": SYNTHETIC_CARD_DIGITS}),
+)
+def test_redact_card_after_a_four_digit_group_is_redacted(separator, card_text):
+    # The 4-digit group itself stays: only the Luhn-valid sub-span is masked.
+    result = redact(f"Ref {LEADING_GROUP}{separator}{card_text}.")
+    assert result == f"Ref {LEADING_GROUP}{separator}{CARD_TAG}."
+
+
+def test_redact_card_after_a_group_and_a_failing_luhn_is_not_touched():
+    broken = _spaced(_break_luhn(SYNTHETIC_CARD_DIGITS), (4, 4, 4, 4))
+    text = f"Ref {LEADING_GROUP} {broken}."
+    assert redact(text) == text
+
+
+def test_redact_card_sub_span_does_not_swallow_a_bare_twenty_digit_run():
+    # Sub-spans start and end at group boundaries, so a bare 20-digit number
+    # is still not a card (same as before the fix).
+    text = f"Ref {SYNTHETIC_CARD_DIGITS}1234."
+    assert CARD_TAG not in redact(text)
+
+
+SUPERSCRIPT_DIGITS = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+CIRCLED_DIGITS = str.maketrans("0123456789", "⓪①②③④⑤⑥⑦⑧⑨")
+
+SSN_ROUND2_SHAPES = {
+    "colon": _ssn_with(":"),
+    "comma": _ssn_with(","),
+    "underscore": _ssn_with("_"),
+    "pipe": _ssn_with("|"),
+    "bullet": _ssn_with("•"),
+    "colon_space": _ssn_with(": "),
+    "four_separators": _ssn_with("-:|_"),
+    "five_separators": _ssn_with("-:|_,"),
+    "four_spaces": _ssn_with("    "),
+    "five_spaces": _ssn_with("     "),
+    "five_bullets": _ssn_with("•" * 5),
+    "superscript_digits": _ssn_with("-").translate(SUPERSCRIPT_DIGITS),
+    "circled_digits": _ssn_with("-").translate(CIRCLED_DIGITS),
+    "superscript_bare": SYNTHETIC_SSN_DIGITS.translate(SUPERSCRIPT_DIGITS),
+    "mixed_ascii_and_superscript": "000-" + "12".translate(SUPERSCRIPT_DIGITS) + "-3456",
+}
+
+
+@pytest.mark.parametrize("ssn_text", _named(SSN_ROUND2_SHAPES))
+def test_redact_round2_ssn_shapes(ssn_text):
+    assert redact(f"SSN: {ssn_text}.") == f"SSN: {SSN_TAG}."
+
+
+@pytest.mark.parametrize(
+    "ssn_text",
+    _named(
+        {
+            "six_spaces": _ssn_with(" " * 6),
+            "six_colons": _ssn_with(":" * 6),
+            "six_mixed": _ssn_with("-:|_,/"),
+            "six_between_second_pair_only": _ssn_with("-", " " * 6),
+        }
+    ),
+)
+def test_redact_six_separators_in_a_row_break_the_value(ssn_text):
+    text = f"SSN: {ssn_text}."
+    assert redact(text) == text
+
+
+CARD_ROUND2_SHAPES = {
+    "colons": _spaced(SYNTHETIC_CARD_DIGITS, (4, 4, 4, 4), ":"),
+    "colon_space": _spaced(SYNTHETIC_CARD_DIGITS, (4, 4, 4, 4), ": "),
+    "four_space_gaps": _spaced(SYNTHETIC_CARD_DIGITS, (4, 4, 4, 4), "    "),
+    "pipes": _spaced(SYNTHETIC_CARD_DIGITS, (4, 4, 4, 4), "|"),
+    "superscript_digits": _spaced(SYNTHETIC_CARD_DIGITS, (4, 4, 4, 4)).translate(SUPERSCRIPT_DIGITS),
+    "circled_digits": _spaced(SYNTHETIC_CARD_DIGITS, (4, 4, 4, 4)).translate(CIRCLED_DIGITS),
+}
+
+
+@pytest.mark.parametrize("card_text", _named(CARD_ROUND2_SHAPES))
+def test_redact_round2_card_shapes(card_text):
+    assert redact(f"Card: {card_text}.") == f"Card: {CARD_TAG}."
+
+
+def test_redact_six_spaces_between_card_groups_break_the_card():
+    card = _spaced(SYNTHETIC_CARD_DIGITS, (4, 4, 4, 4), " " * 6)
+    assert CARD_TAG not in redact(f"Card: {card}.")
+
+
+def test_redact_nfkc_keeps_text_outside_the_value_unchanged():
+    # "m²", the ellipsis and the fraction are outside the value: they must
+    # come back as they were, not as their NFKC form.
+    text = f"m² … {SYNTHETIC_SSN} ½ ﬁ"
+    assert redact(text) == f"m² … {SSN_TAG} ½ ﬁ"
+
+
+def test_redact_round2_u3_still_holds_with_symbols_between_numbers():
+    for text in (
+        "Range $90,000 – $120,000 per year.",
+        "Call +1 (555) 123-4567 ext. 89.",
+        "Score 85 / 100, rank 12 of 3456 applicants.",
+    ):
+        assert redact(text) == text
+
+
 # ------------------------------------------------------- redact_digit_runs
 
 
@@ -660,6 +785,18 @@ def test_g20_regression_already_blocked(question):
     _assert_blocked(question)
 
 
+@pytest.mark.parametrize("ssn_text", _named(SSN_ROUND2_SHAPES))
+def test_guard_blocks_round2_ssn_shapes(ssn_text):
+    result = check_question(f"Who is {ssn_text}?")
+    assert result.blocked is True
+    assert result.rule == "ssn_shaped_string"
+
+
+def test_guard_six_separators_do_not_form_an_ssn_shape():
+    result = check_question(f"Who is {_ssn_with(' ' * 6)}?")
+    assert result.blocked is False
+
+
 def test_guard_blocks_ssn_shape_at_every_role_independent_of_text():
     # The guard is a pure function of the question: no role, no context.
     assert check_question(f"{SYNTHETIC_SSN}").blocked is True
@@ -721,12 +858,16 @@ def test_guard_logs_decision_without_the_value(caplog):
     caplog.set_level("INFO")
     check_question(f"Who does {SYNTHETIC_SSN} belong to?")
     check_question("What is the remote work policy?")
-    log_text = caplog.text
-    assert "privacy_guard decision=BLOCK" in log_text
-    assert "privacy_guard decision=ALLOW" in log_text
-    assert "llm_calls=0" in log_text
-    assert SYNTHETIC_SSN not in log_text
-    assert SYNTHETIC_SSN_DIGITS not in log_text
+    messages = [record.getMessage() for record in caplog.records]
+    # SPEC 6.2, rule 5: the guard cannot know the LLM call count, so the line
+    # has no llm_calls. The count lives in the pipeline's final line.
+    assert messages == [
+        "privacy_guard decision=BLOCK rule=ssn_shaped_string",
+        "privacy_guard decision=ALLOW rule=-",
+    ]
+    assert "llm_calls" not in caplog.text
+    assert SYNTHETIC_SSN not in caplog.text
+    assert SYNTHETIC_SSN_DIGITS not in caplog.text
 
 
 def test_refusal_message_matches_spec():

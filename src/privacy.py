@@ -27,8 +27,11 @@ SSN_TAG = "[REDACTED-SSN]"
 CARD_TAG = "[REDACTED-CARD]"
 NUMBER_TAG = "[REDACTED-NUMBER]"
 
-# Longest run of separator characters allowed between two digits of one value.
-_MAX_SEPARATOR_RUN = 3
+# Longest run of separator characters allowed between two digits of one value
+# in redact() and the guard's shape check (SPEC 6.2, rule 7). The coarse output
+# rule keeps its own, shorter limit.
+_MAX_SEPARATOR_RUN = 5
+_DIGIT_RUN_MAX_SEPARATOR_RUN = 3
 _MIN_CARD_DIGITS = 13
 _MAX_CARD_DIGITS = 19
 _MIN_DIGIT_RUN = 9
@@ -43,6 +46,9 @@ _MIN_DIGIT_RUN = 9
 #   digit of any script -> ASCII digit
 #   separator           -> "-"
 #   anything else       -> "x"
+# There are two skeletons. The wide one (redact and the guard) applies NFKC to
+# each character and treats every character that is not a letter or a digit as
+# a separator. The legacy one (output layer) has a fixed separator list.
 
 # Invisible characters that are not category Cf, so the category test misses
 # them: Hangul fillers, halfwidth Hangul filler, Braille blank, Mongolian
@@ -60,6 +66,7 @@ _SEPARATOR_CATEGORIES = frozenset({"Pd", "Zs"})
 _DIGIT_RUN_EXTRA_SEPARATORS = frozenset(",_")
 
 _SEPARATOR_GAP = rf"-{{0,{_MAX_SEPARATOR_RUN}}}"
+_DIGIT_RUN_SEPARATOR_GAP = rf"-{{0,{_DIGIT_RUN_MAX_SEPARATOR_RUN}}}"
 
 # Format only, never validity: the handbook's SSN has area number 000, which a
 # "valid SSN" regex would skip. Digit boundaries (not \b) keep 10-digit phones
@@ -67,12 +74,13 @@ _SEPARATOR_GAP = rf"-{{0,{_MAX_SEPARATOR_RUN}}}"
 _SSN_SKELETON_PATTERN = re.compile(
     rf"(?<!\d)\d{{3}}{_SEPARATOR_GAP}\d{{2}}{_SEPARATOR_GAP}\d{{4}}(?!\d)"
 )
-_CARD_SKELETON_PATTERN = re.compile(
-    rf"(?<!\d)\d(?:{_SEPARATOR_GAP}\d){{{_MIN_CARD_DIGITS - 1},{_MAX_CARD_DIGITS - 1}}}(?!\d)"
-)
+# A run of digit groups. Card candidates are sub-spans of a run (see
+# _find_card_spans), so a short group in front of a card cannot hide it.
+_DIGIT_RUN_CANDIDATE_PATTERN = re.compile(rf"\d+(?:-{{1,{_MAX_SEPARATOR_RUN}}}\d+)*")
+_DIGIT_GROUP_PATTERN = re.compile(r"\d+")
 # Output layer: deliberately not the SSN or card pattern (SPEC.md, 6.2, rule 7).
 _DIGIT_RUN_SKELETON_PATTERN = re.compile(
-    rf"\d(?:{_SEPARATOR_GAP}\d){{{_MIN_DIGIT_RUN - 1},}}"
+    rf"\d(?:{_DIGIT_RUN_SEPARATOR_GAP}\d){{{_MIN_DIGIT_RUN - 1},}}"
 )
 
 
@@ -108,6 +116,29 @@ def _skeleton(
     return "".join(marks), origins
 
 
+def _wide_skeleton(text: str) -> tuple[str, list[int]]:
+    """Skeleton for redact() and the guard: NFKC per character, then any
+    character that is not a letter or a digit is a separator.
+
+    NFKC runs one character at a time so every resulting mark still maps to
+    the original index (one character can become several, like a circled 10).
+    """
+    marks = []
+    origins = []
+    for index, original in enumerate(text):
+        for char in unicodedata.normalize("NFKC", original):
+            if _is_invisible(char):
+                continue
+            if char.isdecimal():
+                marks.append(str(unicodedata.decimal(char)))
+            elif char.isalnum():
+                marks.append("x")
+            else:
+                marks.append("-")
+            origins.append(index)
+    return "".join(marks), origins
+
+
 def _replace_spans(
     text: str, origins: list[int], spans_with_tags: list[tuple[int, int, str]]
 ) -> str:
@@ -136,6 +167,41 @@ def _passes_luhn(skeleton_span: str) -> bool:
     return total % 10 == 0
 
 
+def _find_card_spans(skeleton: str) -> list[tuple[int, int]]:
+    """Find Luhn-valid card spans (13 to 19 digits) in a wide skeleton.
+
+    Each run of digit groups is searched for sub-spans that start and end at a
+    group boundary, so a short group before a card ("1234 4000 ...") does not
+    stop the card from being found. From each start the longest valid span
+    wins, and the search resumes after it. The groups outside it stay.
+    """
+    spans = []
+    for run in _DIGIT_RUN_CANDIDATE_PATTERN.finditer(skeleton):
+        groups = [m.span() for m in _DIGIT_GROUP_PATTERN.finditer(run.group())]
+        offset = run.start()
+        first = 0
+        while first < len(groups):
+            found_end = None
+            digit_count = 0
+            for last in range(first, len(groups)):
+                digit_count += groups[last][1] - groups[last][0]
+                if digit_count > _MAX_CARD_DIGITS:
+                    break
+                span_text = skeleton[
+                    offset + groups[first][0] : offset + groups[last][1]
+                ]
+                if digit_count >= _MIN_CARD_DIGITS and _passes_luhn(span_text):
+                    found_end = last
+            if found_end is None:
+                first += 1
+                continue
+            spans.append(
+                (offset + groups[first][0], offset + groups[found_end][1])
+            )
+            first = found_end + 1
+    return spans
+
+
 # ---------------------------------------------------------------- redaction
 
 
@@ -144,12 +210,8 @@ def redact(text: str) -> str:
 
     Only the matched spans change. The rest of the text comes back as it came.
     """
-    skeleton, origins = _skeleton(text)
-    card_spans = [
-        match.span()
-        for match in _CARD_SKELETON_PATTERN.finditer(skeleton)
-        if _passes_luhn(match.group())
-    ]
+    skeleton, origins = _wide_skeleton(text)
+    card_spans = _find_card_spans(skeleton)
     # Mask the cards in the skeleton so SSN-shaped fragments inside them are
     # not matched a second time.
     masked = list(skeleton)
@@ -288,7 +350,7 @@ def _phrase_text(question: str) -> str:
 
 
 def _find_rule(question: str) -> str | None:
-    if _SSN_SKELETON_PATTERN.search(_skeleton(question)[0]):
+    if _SSN_SKELETON_PATTERN.search(_wide_skeleton(question)[0]):
         return _GUARD_SSN_SHAPE_RULE
     folded = _phrase_text(question)
     tokenized = re.sub(r"[^a-z0-9#]+", " ", folded).strip()
@@ -306,5 +368,7 @@ def check_question(question: str) -> GuardResult:
     rule = _find_rule(question)
     decision = "BLOCK" if rule else "ALLOW"
     # The rule id names the rule, never the matched text (SPEC.md, 6.2, rule 5).
-    logger.info("privacy_guard decision=%s rule=%s llm_calls=0", decision, rule)
+    # The call count is not here: the guard runs before the LLM and cannot know
+    # it. It lives in the pipeline's final line (SPEC 6.2, rule 5).
+    logger.info("privacy_guard decision=%s rule=%s", decision, rule or "-")
     return GuardResult(blocked=rule is not None, rule=rule)
