@@ -17,14 +17,14 @@
 - `src/ingest.py`: PDF -> redact -> collapse repeats -> chunks -> Chroma in `chroma_db/`.
 - `src/retriever.py`: scored search, role filter, threshold, then MMR.
 - `src/llm.py`: mock LLM with a call counter. No real provider yet.
-- `src/pipeline.py`: stub. Guard -> retrieve -> redact -> LLM, not integrated yet.
-- `src/cli.py`: stub. `ingest` and `ask` commands, not integrated yet.
-- `tests/`: `test_privacy.py` (60 tests); `test_pipeline.py` is still empty.
+- `src/pipeline.py`: `answer()`. Guard -> redact question -> retrieve -> redact chunks -> LLM -> redact reply.
+- `src/cli.py`: `ingest` and `ask` commands. Prints answer, sources and the guard line.
+- `tests/`: `test_privacy.py` (guard, redaction); `test_pipeline.py` (P1-P7, V1-V4, CLI; store tests skip without `chroma_db/`).
 - `data/handbook.pdf`: the input. Data only, contains a synthetic SSN.
 - `.claude/agents/`: definitions of the four subagents.
 
 ## Commands (run from the repo root)
 - Python: `.venv/Scripts/python` (Windows venv with the pins from `requirements.txt`).
 - Tests: `.venv/Scripts/python -m pytest -q`
-- Ingest: `.venv/Scripts/python -m src.ingest` (drops and rebuilds `chroma_db/`).
-- Ask: not available yet. `src/cli.py` is a stub until integration.
+- Ingest: `.venv/Scripts/python -m src.cli ingest` (drops and rebuilds `chroma_db/`).
+- Ask: `.venv/Scripts/python -m src.cli ask "What is the remote work policy?" [--role admin]`
