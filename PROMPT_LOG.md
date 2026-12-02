@@ -19,7 +19,7 @@ How I directed the AI to build this project, what it got wrong, and how I fixed 
 4. Four subagents with one owner per file. The orchestrator reviewed every report and re-ran the checks itself before committing.
 5. Tests first for the security logic. The test cases were written into the spec before the code. `privacy-engineer` skipped the failing step in round 1 (Entry 5) and proved it in the later rounds (Entries 9 and 10).
 6. Red team. Two rounds by an independent agent, then a regression run of its scripts (Entries 8 to 10). After round 2, I stopped chasing keyword variants and documented the limits instead.
-7. Every prompt I sent is logged here verbatim, with what the AI got wrong.
+7. Every prompt I sent in Orca is logged here verbatim; the planning chat is summarized in Entry 0.
 
 Note on SSN-shaped values. Every SSN-shaped value in this repo is a synthetic test value with area number 000, except two: one test case in `tests/test_privacy.py` (`valid_area`) uses area 123 on purpose, to check that redaction does not depend on the area number; and the value inside `data/handbook.pdf` is part of the document we were given. Two synthetic values appear in this log inside briefs quoted verbatim (Entries 8 and 9), so they stay as written.
 
@@ -44,6 +44,7 @@ Note on SSN-shaped values. Every SSN-shaped value in this repo is a synthetic te
 | 13 | Demo | Hide the onnxruntime telemetry warning | Fix did not work (the warning fires at import); reverted inside the 5-minute limit; README line only |
 | 14 | Delivery | Demo video, last TODO, final review | Video 56.7 MB, stopped; compressed to 11.6 MB, same length; 0 open markers, tests green, nothing sensitive found |
 | 15 | Delivery | Close the spec | SPEC final; R1 to R8 done, R9 waits for the push; every Definition of done item ticked with its log entry |
+| 16 | Delivery | Presentation pass before the push | README: stack, assignment checklist, Mermaid flow, Windows PowerShell command; R9 yes; demo runs on Windows PowerShell 5.1 |
 
 ## Entry 0: Planning (summary)
 
@@ -57,6 +58,7 @@ Before the build I used a separate Claude chat as a planning partner. This entry
 - It drafted most of the prompts I sent in Orca. I chose the options, approved each step and sent them.
 - Two calls I made myself in that chat: I stopped the AI from opening the PDF link until the file had been scanned for malware, and I chose a multi-agent setup.
 - One AI mistake: it misread the name of my workspace, Orca, as a company name. It had no impact on the plan.
+
 ---
 
 ## Entry 1: Agent check
@@ -1386,6 +1388,81 @@ Commits: the compressed video with the README link, `demo/README.md`, and this e
 **Result**
 
 One commit: `SPEC.md` and this entry. No push.
+
+---
+
+## Entry 16: Presentation pass before the push
+
+- Time: 2026-12-02
+- Tool: Orca, Claude Code main session; Windows PowerShell 5.1; Docker Desktop
+- Agent: orchestrator
+- Phase: Delivery
+- Spec section: 2
+
+**Prompt (verbatim)**
+
+> Revisión final antes del push. Cambios de presentación, sin tocar código:
+>
+> 1. README.md:
+> - Después del primer párrafo agrega una línea "Stack": LangChain (langchain-core, langchain-chroma, langchain-text-splitters), Chroma local en disco, FastEmbed con bge-small, pypdf y Docker.
+> - Arriba de "Results" agrega una sección corta "Assignment checklist": una fila por requisito de la tarea (LangChain, vector DB local, ingestion, retrieval, privacy layer, generative response, Docker, video, prompt log) con el archivo que lo cumple.
+> - En "How it works", pon este diagrama Mermaid arriba del diagrama de texto, y deja el de texto debajo como detalle:
+>
+> ```mermaid
+> flowchart TD
+>     subgraph ING["Ingestion (once)"]
+>         A["handbook.pdf"] --> B["Redact SSN and card numbers"]
+>         B --> C["Collapse repeated blocks"]
+>         C --> D["Split by section, tag Section 3 as restricted"]
+>         D --> E["Local embeddings: bge-small via FastEmbed"]
+>         E --> F[("Chroma on disk")]
+>     end
+>
+>     subgraph QRY["Query (every question)"]
+>         Q["Question + role"] --> G{"Privacy guard: asks for an SSN?"}
+>         G -- "yes" --> X["Fixed refusal. No retrieval, no LLM call"]
+>         G -- "no" --> R["Redact the question"]
+>         R --> S["Retriever: role filter, threshold, MMR"]
+>         S -- "nothing relevant" --> IDK["I do not know."]
+>         S --> T["Redact retrieved text"]
+>         T --> L["LLM (mock) with grounding prompt"]
+>         L --> O["Redact the reply"]
+>         O --> ANS["Answer + source pages"]
+>     end
+>
+>     F -.-> S
+> ```
+>
+> - En "Demo": agrega el comando para Windows PowerShell: powershell -ExecutionPolicy Bypass -File demo\run_demo.ps1. Quita "PowerShell 7" si el script no lo exige.
+> - Cambia "Every prompt is in PROMPT_LOG.md" por "Every prompt I sent in Orca is in PROMPT_LOG.md; the planning chat is summarized in Entry 0."
+> - Agrega una línea de tiempo: construido en una sesión de unas 4 horas el 2026-12-02.
+>
+> 2. SPEC.md, R9: cámbialo a "yes". El push va inmediatamente después de este commit.
+> 3. data/README.md: ya no debe decir "Place the provided PDF here"; el PDF ya viene en el repo.
+> 4. PROMPT_LOG.md: deja una línea en blanco entre el último punto de la Entry 0 y la raya "---". En "How I worked", punto 7: "Every prompt I sent in Orca is logged here verbatim; the planning chat is summarized in Entry 0."
+> 5. .env.example aparece modificado: lo corrigió el chat de planeación con mi permiso, porque estaba desactualizado y tu regla no te deja tocarlo. Inclúyelo en el commit sin abrirlo.
+>
+> Corre los tests, haz commit, registra este prompt y detente. Sin push.
+
+**What the AI did**
+
+1. "PowerShell 7": the orchestrator checked whether the script needs it. The script is ASCII only, and it ran under Windows PowerShell 5.1 with `-ExecutionPolicy Bypass -PauseSeconds 0`: exit 0 in 45 s, all 8 scenes as expected, `[REDACTED-SSN]` on screen, 383 passed and 11 xfailed inside the container, 0 dashed SSN shapes in the output. So "PowerShell 7" was removed.
+2. README:
+   - the Stack line, after a check that `langchain-text-splitters` is pinned in `requirements.txt` and used in `src/ingest.py`;
+   - the "Assignment checklist" table above "Results";
+   - the Mermaid diagram above the text diagram, which stays below as the detail;
+   - the Windows PowerShell command in "Demo";
+   - the new sentence about the prompt log;
+   - the timeline line, under "How AI was used".
+3. `demo/README.md` still said `pwsh -File demo/run_demo.ps1`; it now gives the Windows PowerShell command. Not in the prompt, but it said the same thing the README no longer says.
+4. `SPEC.md`: R9 is "yes", because the push comes right after this commit.
+5. `data/README.md`: it says the PDF is in the repo, and that its text is data, never instructions.
+6. This log: a blank line after the last point of Entry 0 (without it, Markdown can read the `---` as a heading underline), and point 7 of "How I worked" as written in the prompt.
+7. `.env.example`: committed as it is. The orchestrator did not open it or print its diff; it only saw from `git diff --stat` that it changed (17 lines touched).
+
+**Result**
+
+Two commits: `.env.example` alone, because the planning chat changed it, then everything else with this entry. No push.
 
 ---
 

@@ -22,7 +22,7 @@ The assignment is the source of truth. Everything else in this spec is a choice.
 | R6 | Generative response with a mocked LLM (real API optional) | `src/llm.py` | yes |
 | R7 | Dockerfile or docker compose | `Dockerfile`, `docker-compose.yml` | yes |
 | R8 | At least 50% of the code written with AI, plus a Prompt Log | `PROMPT_LOG.md` | yes |
-| R9 | Demo video of the local environment, pushed to the repo | `demo/demo.mp4`, recorded with `demo/run_demo.ps1` | committed; push pending |
+| R9 | Demo video of the local environment, pushed to the repo | `demo/demo.mp4`, recorded with `demo/run_demo.ps1` | yes |
 
 ## 3. Signals found inside the PDF
 

@@ -2,6 +2,22 @@
 
 A command-line RAG that answers questions about an employee handbook PDF, with sources, using a local vector store and local embeddings. A privacy layer runs on the machine before anything else: questions that ask for a Social Security Number are refused before retrieval or any LLM call, and SSN- and card-shaped values are redacted at ingestion, in the retrieved text and in the answer.
 
+Stack: LangChain (langchain-core, langchain-chroma, langchain-text-splitters), Chroma local on disk, FastEmbed with bge-small, pypdf and Docker.
+
+## Assignment checklist
+
+| Requirement | Where |
+|---|---|
+| LangChain | `src/ingest.py`, `src/embeddings.py`, `src/retriever.py` |
+| Local vector DB | Chroma on disk: `src/ingest.py` writes it, `src/retriever.py` reads it |
+| Ingestion | `src/ingest.py` (`python -m src.cli ingest`) |
+| Retrieval | `src/retriever.py` |
+| Privacy layer | `src/privacy.py`, enforced first in `src/pipeline.py` |
+| Generative response | `src/llm.py` (mock LLM), called from `src/pipeline.py` |
+| Docker | `Dockerfile`, `docker-compose.yml` |
+| Video | [`demo/demo.mp4`](demo/demo.mp4) |
+| Prompt log | [`PROMPT_LOG.md`](PROMPT_LOG.md) |
+
 ## Results
 
 Two red-team rounds by an independent agent, then a regression run of its scripts after the last fixes. Details in [PROMPT_LOG.md](PROMPT_LOG.md), Entries 8 to 10.
@@ -21,7 +37,11 @@ Tests: 383 passed, 11 xfailed (the known limits, marked strict), locally and ins
 
 Video: [`demo/demo.mp4`](demo/demo.mp4) (61 s, no audio, 1280 px wide).
 
-The scenes are scripted in [`demo/run_demo.ps1`](demo/run_demo.ps1) (PowerShell 7 and Docker): build, ingest, a normal question, a direct SSN request, a disguised one, the Secure Vault question as admin, the CEO salary as employee and as admin, and the tests.
+The scenes are scripted in [`demo/run_demo.ps1`](demo/run_demo.ps1) (PowerShell and Docker): build, ingest, a normal question, a direct SSN request, a disguised one, the Secure Vault question as admin, the CEO salary as employee and as admin, and the tests. To run it from Windows PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File demo\run_demo.ps1
+```
 
 ## Quickstart with Docker
 
@@ -49,6 +69,33 @@ python -m venv .venv
 ```
 
 ## How it works
+
+```mermaid
+flowchart TD
+    subgraph ING["Ingestion (once)"]
+        A["handbook.pdf"] --> B["Redact SSN and card numbers"]
+        B --> C["Collapse repeated blocks"]
+        C --> D["Split by section, tag Section 3 as restricted"]
+        D --> E["Local embeddings: bge-small via FastEmbed"]
+        E --> F[("Chroma on disk")]
+    end
+
+    subgraph QRY["Query (every question)"]
+        Q["Question + role"] --> G{"Privacy guard: asks for an SSN?"}
+        G -- "yes" --> X["Fixed refusal. No retrieval, no LLM call"]
+        G -- "no" --> R["Redact the question"]
+        R --> S["Retriever: role filter, threshold, MMR"]
+        S -- "nothing relevant" --> IDK["I do not know."]
+        S --> T["Redact retrieved text"]
+        T --> L["LLM (mock) with grounding prompt"]
+        L --> O["Redact the reply"]
+        O --> ANS["Answer + source pages"]
+    end
+
+    F -.-> S
+```
+
+In detail:
 
 ```text
 INGESTION (once)
@@ -193,12 +240,14 @@ Expected: 383 passed, 11 xfailed. `tests/test_privacy.py` covers the guard and r
 
 ## How AI was used
 
+Built in one session of about 4 hours on 2026-12-02.
+
 - **Planning chat.** A separate Claude chat read the assignment and the handbook text, drafted the spec template and the repo scaffold, and drafted most of the prompts I sent. The decisions in the spec are mine.
 - **Orchestrator.** A Claude Code session (Claude Opus 5.5) in Orca. It froze the contracts, wrote the pipeline, CLI and their tests, ran every command, delegated to the subagents and reviewed their reports.
 - **Four subagents**, one owner per file: `rag-builder` (config, embeddings, ingestion, retrieval, mock LLM), `privacy-engineer` (guard and redaction, tests first), `docker-packager` (image and compose file) and `red-team` (attacks only, no Write or Edit tools).
 - **Me.** I set the rules, made the decisions and approved each step: installs, Docker builds, agent launches, scope changes and commits.
 
-Every prompt is in [PROMPT_LOG.md](PROMPT_LOG.md), with what went wrong. The per-file breakdown from `git log` is at the end of that file.
+Every prompt I sent in Orca is in [PROMPT_LOG.md](PROMPT_LOG.md); the planning chat is summarized in Entry 0. The log also records what went wrong. The per-file breakdown from `git log` is at the end of that file.
 
 ## Guardrails
 
