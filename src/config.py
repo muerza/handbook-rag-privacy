@@ -51,9 +51,10 @@ class Settings:
     DEFAULT_TOP_K: int
     MMR_LAMBDA: float
 
-    # UNCALIBRATED. Provisional guess so the code runs end to end.
-    # SPEC.md 5 says to calibrate it with two groups of 5 questions and write the
-    # number, the scores and the date there. Do not trust this value until then.
+    # Calibrated on 2026-12-02 with two groups of 5 questions. Scores and
+    # reasoning: SPEC.md section 5 ("Threshold calibration"). Margins are thin
+    # (about 0.01 on each side), so recalibrate if chunking or the embedding
+    # model changes.
     RELEVANCE_THRESHOLD: float
 
     # Roles and restricted sections (SPEC.md S2)
@@ -79,7 +80,7 @@ def load_settings() -> Settings:
         CANDIDATES=20,
         DEFAULT_TOP_K=4,
         MMR_LAMBDA=0.5,
-        RELEVANCE_THRESHOLD=_env_float("RELEVANCE_THRESHOLD", 0.5),
+        RELEVANCE_THRESHOLD=_env_float("RELEVANCE_THRESHOLD", 0.575),
         DEFAULT_ROLE="employee",
         ADMIN_ROLE="admin",
         RESTRICTED_SECTION_NUMBERS=("3",),
