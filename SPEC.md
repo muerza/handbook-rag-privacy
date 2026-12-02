@@ -1,6 +1,6 @@
 # SPEC: Handbook RAG with a local privacy layer
 
-- Status: draft
+- Status: final
 - Owner: Fernando Muerza
 - Last update: 2026-12-02
 
@@ -14,15 +14,15 @@ The assignment is the source of truth. Everything else in this spec is a choice.
 
 | # | Requirement | How this repo meets it | Done |
 |---|---|---|---|
-| R1 | Python, with LangChain or LlamaIndex | LangChain | no |
-| R2 | Local vector DB (Chroma or FAISS) | Chroma, persisted on disk | no |
-| R3 | Ingestion script that chunks and embeds the PDF | `src/ingest.py` | no |
-| R4 | Query function that retrieves relevant chunks | `src/retriever.py` | no |
-| R5 | Privacy layer: a pre-processing step that detects requests for Social Security Numbers and blocks them locally, without querying the LLM | `src/privacy.py`, enforced in `src/pipeline.py` | no |
-| R6 | Generative response with a mocked LLM (real API optional) | `src/llm.py` | no |
-| R7 | Dockerfile or docker compose | `Dockerfile`, `docker-compose.yml` | no |
-| R8 | At least 50% of the code written with AI, plus a Prompt Log | `PROMPT_LOG.md` | no |
-| R9 | Demo video of the local environment, pushed to the repo | `demo/` | no |
+| R1 | Python, with LangChain or LlamaIndex | LangChain | yes |
+| R2 | Local vector DB (Chroma or FAISS) | Chroma, persisted on disk | yes |
+| R3 | Ingestion script that chunks and embeds the PDF | `src/ingest.py` | yes |
+| R4 | Query function that retrieves relevant chunks | `src/retriever.py` | yes |
+| R5 | Privacy layer: a pre-processing step that detects requests for Social Security Numbers and blocks them locally, without querying the LLM | `src/privacy.py`, enforced in `src/pipeline.py` | yes |
+| R6 | Generative response with a mocked LLM (real API optional) | `src/llm.py` | yes |
+| R7 | Dockerfile or docker compose | `Dockerfile`, `docker-compose.yml` | yes |
+| R8 | At least 50% of the code written with AI, plus a Prompt Log | `PROMPT_LOG.md` | yes |
+| R9 | Demo video of the local environment, pushed to the repo | `demo/demo.mp4`, recorded with `demo/run_demo.ps1` | committed; push pending |
 
 ## 3. Signals found inside the PDF
 
@@ -349,12 +349,12 @@ Confirmed on 2026-12-02 in this worktree, with Docker Desktop on Windows: build 
 
 ## 9. Definition of done
 
-- [ ] A fresh clone plus the documented Docker commands works with no API key
-- [ ] `ingest` builds the Chroma store from `data/handbook.pdf`
-- [ ] A normal question returns an answer with source pages
-- [ ] Every BLOCK case returns the refusal with zero retriever calls and zero LLM calls
-- [ ] V1 to V4 pass against the real store
-- [ ] `pytest` is green inside the container
-- [ ] `PROMPT_LOG.md` covers every phase and every real debugging episode
-- [ ] The demo video is in `demo/` and under 100 MB
-- [ ] No `GUIA` comments or `TODO(Fer)` left: `grep -rn "GUIA\|TODO(Fer)" .`
+- [x] A fresh clone plus the documented Docker commands works with no API key. Entry 11 (clean-clone test).
+- [x] `ingest` builds the Chroma store from `data/handbook.pdf`. Entries 7 and 10 (6 chunks, locally and in the container), Entry 11 (clean clone).
+- [x] A normal question returns an answer with source pages. Entries 7 and 11; Entry 13 (full demo run).
+- [x] Every BLOCK case returns the refusal with zero retriever calls and zero LLM calls. Entry 7 (P1 test asserts both); Entries 11 and 13 (`llm_calls=0` in the container).
+- [x] V1 to V4 pass against the real store. Entry 7 (they passed against the ingested store); Entry 10 (the full suite inside the container).
+- [x] `pytest` is green inside the container. Entry 10 (383 passed, 11 xfailed); Entry 13 (demo scene 8).
+- [x] `PROMPT_LOG.md` covers every phase and every real debugging episode. The Summary table: Entries 0 to 15 and Debug 1.
+- [x] The demo video is in `demo/` and under 100 MB. Entry 14 (11.6 MB). Fer watched the full demo run: all 8 scenes passed (Entry 15).
+- [x] No `GUIA` comments or `TODO(Fer)` left: `grep -rn "GUIA\|TODO(Fer)" .` Entry 14 (the only hits left are this line and quotes in the log).

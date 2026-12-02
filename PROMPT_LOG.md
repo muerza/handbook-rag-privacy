@@ -43,6 +43,7 @@ Note on SSN-shaped values. Every SSN-shaped value in this repo is a synthetic te
 | 12 | Delivery | Note on test values, accept the drafts | Note corrected before writing (one test value uses area 123); both drafts accepted with my changes |
 | 13 | Demo | Hide the onnxruntime telemetry warning | Fix did not work (the warning fires at import); reverted inside the 5-minute limit; README line only |
 | 14 | Delivery | Demo video, last TODO, final review | Video 56.7 MB, stopped; compressed to 11.6 MB, same length; 0 open markers, tests green, nothing sensitive found |
+| 15 | Delivery | Close the spec | SPEC final; R1 to R8 done, R9 waits for the push; every Definition of done item ticked with its log entry |
 
 ## Entry 0: Planning (summary)
 
@@ -1352,6 +1353,39 @@ One commit: the README line and this entry. The warning stays in the demo.
 **Result**
 
 Commits: the compressed video with the README link, `demo/README.md`, and this entry. No push.
+
+---
+
+## Entry 15: Spec closed
+
+- Time: 2026-12-02
+- Tool: Orca, Claude Code main session
+- Agent: orchestrator
+- Phase: Delivery
+- Spec section: 2, 9
+
+**Prompt (verbatim)**
+
+> Cierra la SPEC:
+> - En la sección 9 (Definition of done), palomea cada punto que ya está verificado y pon al lado la entrada del log que lo prueba. Yo mismo vi correr el demo completo y las 8 escenas salieron bien.
+> - En la tabla de la sección 2, cambia la columna Done a "yes" en cada requisito cumplido.
+> - Cambia el Status de la SPEC de "draft" a "final".
+> Commit, registra el prompt y detente. Sin push.
+
+**What the AI did**
+
+1. Before ticking, the orchestrator matched each item to a log entry. For the BLOCK item it re-read the P1 test: it asserts that the retriever spy got no question and that the LLM call count did not change.
+2. Section 9: all nine items ticked, each with the entries that prove it. My own check of the full demo run is recorded on the demo item.
+3. Section 2: R1 to R8 set to "yes". R9 asks for the video "pushed to the repo"; it is committed but not pushed, so its Done cell says "committed; push pending" instead of "yes". The R9 row now points to `demo/demo.mp4` and `demo/run_demo.ps1`.
+4. Status changed from "draft" to "final".
+
+**What was wrong**
+
+- Nothing. R9 is the only requirement that waits on me: it is met when I push.
+
+**Result**
+
+One commit: `SPEC.md` and this entry. No push.
 
 ---
 
