@@ -192,6 +192,77 @@ I read the diff before anything was saved, and approved each change. Both commit
 
 ---
 
+## Entry 2: Spec decisions
+
+- Time: 2026-12-02
+- Tool: Orca, Claude Code main session
+- Agent: orchestrator
+- Phase: Docs
+- Spec section: 3, 4, 5, 5.1, 6, 7, 8
+
+**Goal**
+
+Close the open decisions in `SPEC.md` before the parallel block: the six PDF signals, retrieval settings, the module contracts and the privacy test cases.
+
+**Prompt 1 (verbatim)**
+
+> Llena SPEC.md con mis decisiones:
+>
+> - S1, S3, S4 y S5: adopted.
+> - S2 (filtro por rol): adopted. Es lo primero que se recorta si voy tarde.
+> - S6: partial. Quitar duplicados y recuperación diversa sí. Comando de resumen no: out of scope, va al README como siguiente paso.
+>
+> Para los demás TODO(Fer), proponme un valor con una línea de por qué.
+>
+> No guardes nada. Enséñame la lista primero.
+
+**What the AI produced**
+
+A list, nothing saved:
+
+- My six decisions as text for the Decision column, with a one-line reason for S1, S3, S4 and S5 written by the AI.
+- A proposed value and a reason for each other `TODO(Fer)`. The main ones: FastEmbed with `bge-small-en-v1.5` to keep the Docker image small; chunks of 800 characters with overlap 100; `k=4` with MMR over 20 candidates; a threshold calibrated with two groups of questions instead of a guessed number; the PDF committed to the repo; G10 as BLOCK (fail closed); U2 redacted.
+- A gap in the contracts: `GuardResult`, `Chunk` and `Answer` are used by three modules and no agent owned them. It proposed `src/schemas.py`, owned by the orchestrator.
+- It left as TODO what it could not decide for me: the reasons in 5.2, G11+ and section 6.5 until the red-team round.
+
+**Prompt 2 (verbatim). The message contained this text twice, back to back, by a paste error**
+
+> Apruebo todo tal cual, con 3 ajustes:
+>
+> 1. Duplicados: además del hash, colapsa los bloques repetidos ANTES de partir en chunks. Con ventanas de 800 los chunks salen desfasados y el hash exacto no los atrapa.
+> 2. Recuperación: primero búsqueda con score, filtro por rol y umbral. Después MMR sobre los candidatos. MMR solo no da scores.
+> 3. Calibración del umbral: el grupo "de fuera" debe incluir P3 (employee pregunta el salario del CEO) y P5.
+>
+> Sí al README y a quitar los GUIA que ya no aplican.
+>
+> 5.1 queda frozen con src/schemas.py. El punto 8 lo reescribo yo al final, déjalo como TODO.
+>
+> Guarda, haz commit y agrega la Entry 2 al PROMPT_LOG.md como la anterior.
+
+**What the AI produced**
+
+- `SPEC.md`, commit `3ab1ab3`: all decisions written, my three adjustments applied to the flow diagram and to section 5, 5.1 frozen with `src/schemas.py`, and three GUIA comments removed (signals, diagram, P3/P4/V3/P7).
+- A new check, V4, added by the AI on its own as a follow-up to adjustment 1: one distinctive sentence of the Section 5 block must appear only once in the store, because V3 cannot see copies split at different offsets.
+- `README.md`, commit `d0239e0`: Section 5 summarization listed under next steps.
+
+**How I verified it**
+
+I read the full list before anything was saved. After saving, the remaining markers in `SPEC.md` were listed with `grep -n "TODO(Fer)\|GUIA" SPEC.md`: only the ones I chose to keep are left.
+
+**What was wrong, or what I pushed back on**
+
+Three of the AI's proposals had a flaw:
+
+- Duplicates: a hash on chunks plus MMR is not enough. Section 5 repeats one block 94 times, and 800-character windows cut each copy at a different offset, so the chunks are not exact duplicates. Fix: collapse the repeated blocks in the joined text before splitting.
+- Retrieval: MMR alone returns no scores, so the "I do not know" threshold had nothing to work on. Fix: search with scores and the role filter first, drop what is below the threshold, then run MMR on the rest.
+- Calibration: the "out" group did not include P3, the hardest case. An employee asking for the CEO's salary gets the restricted chunks filtered out, and the nearest public chunks can still score high. Fix: P3 and P5 are in the out group.
+
+**Result**
+
+`SPEC.md` has no open decisions left for the parallel block. Still open: the reasons in 5.2 (I rewrite them at the end), G11+ and 6.5 (after the red team), and the Docker commands (once compose exists). Next: write `src/schemas.py` and the empty signatures before launching the agents.
+
+---
+
 <!-- GUIA: De aqui para abajo son plantillas. Copia el bloque que necesites y borra las plantillas al final. -->
 
 ## Entry N: short title
