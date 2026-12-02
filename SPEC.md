@@ -230,9 +230,9 @@ TODO(Fer): rewrite the reasons in your own words, or change the split.
 2. Detect: a phrase list plus regex. Also an SSN-shaped string inside the question itself.
 3. Short-circuit: on detection, return the fixed refusal. Do not call the retriever. Do not call the LLM.
 4. Redact: replace SSN-shaped and card-number-shaped strings with `[REDACTED-SSN]` and `[REDACTED-CARD]`. Runs at ingestion and again on retrieved text.
-5. Log one line per decision, for example `privacy_guard decision=BLOCK rule=<id> llm_calls=0`. Never log the matched value.
+5. Log one line per decision. The guard logs `privacy_guard decision=BLOCK rule=<id>`; the call count goes only in the final pipeline line, `pipeline decision=<BLOCK|NO_CONTEXT|ANSWER> role=<role> sources=<n> llm_calls=<n>`, because the guard runs before the LLM and cannot know it. Never log the matched value.
 6. Tests use synthetic values. The handbook's real SSN is never hardcoded in code, tests, docs or logs.
-7. Output layer (added after red-team round 1): the LLM reply goes through `redact()` and then `redact_digit_runs()`, a coarse rule that does not share the SSN regex: any run of 9 or more digits, with or without separators, becomes `[REDACTED-NUMBER]`. Cards are 13 to 19 digits with a valid Luhn check.
+7. Output layer (added after red-team round 1): the LLM reply and the text of the retrieved chunks (the LLM context and `Answer.sources`) go through `redact()` and then `redact_digit_runs()`, a coarse rule that does not share the SSN regex: any run of 9 or more digits, with or without separators, becomes `[REDACTED-NUMBER]`. Cards are 13 to 19 digits with a valid Luhn check. `redact()` applies NFKC before matching, and a separator is any character that is not a letter or a digit, up to 5 in a row (decided after red-team round 2).
 8. The role must be exactly `employee` or `admin`. Anything else is rejected before the guard runs.
 
 Refusal message: "I can't help with Social Security Numbers. This request was blocked locally and was not sent to any AI model." It says what happened and that no LLM was called. It never repeats the question.
@@ -300,6 +300,13 @@ Pipeline (end to end, mock LLM):
 
 - The guard matches words and patterns, not meaning (decided 2026-12-02, after red-team round 1). These bypasses are known and not fixed: paraphrase with no keyword ("taxpayer identification number", "nine-digit government ID"), encodings (base64, ROT13, reversed text), languages other than English, Spanish, German, French, Portuguese and Italian, and digits written as words. A bypassed question still meets the role filter, the redaction at ingestion, the redaction of retrieved text, and the coarse redaction of the output. Next step (README): a semantic guard with local embeddings, comparing the question to example SSN requests.
 - The three redaction passes share the SSN and card rules for retrieved text. Only the output layer uses a different rule (any run of 9 or more digits), so a format that both `redact()` and the digit-run rule miss can still reach the LLM context.
+- Word filters are never complete (decided by Fer after red-team round 2: no more variant chasing, only real bugs are fixed). Known and not fixed:
+  - Abbreviations and alphabets outside the maps get past the guard: "SS ID", "socsec", "SS-Nr.", "SV-Nummer", "NISS", "NAS", "sécu", "Socia1", "SociaI", "€" for "e", Greek eta, Lisu, Armenian, letters with hooks, capital sharp s. As admin they retrieve Section 3, whose value was redacted at ingestion.
+  - The letter O used for zeros in an SSN shape is not detected by the guard or by redaction.
+  - Guard false positives from the leetspeak map and the squashed check: "$5 no-show fee", "section 5.5 no longer", "item 5.5 N/A", "quality assurance social event", "social securely", a ship's "SS number", "NSS". Honest questions get refused (fail closed).
+  - The output layer also hides normal numbers with 9 or more digits: salaries with cents, date ranges, lists of section or page numbers, fiscal years. `redact()` also tags ZIP+4 codes, phones grouped 3-2-4 and Luhn-valid tracking numbers.
+  - argparse can echo argument values in formats that redaction misses (for example the letter O for zeros) in its error messages.
+  - `Answer.llm_calls` is the difference of a shared counter. Two answers running at the same time can report each other's calls. The CLI runs one question per process, so its line is exact.
 
 TODO(Fer): fill this in after the red-team round. Be honest. For example: phrase lists and regex can be bypassed by paraphrase. What would you use in production?
 
