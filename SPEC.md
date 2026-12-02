@@ -288,6 +288,8 @@ Pipeline (end to end, mock LLM):
 
 ### 6.5 Known limitations
 
+- The relevance threshold cannot tell every unanswerable question apart (decided 2026-12-02). "What is the parental leave policy?" scores 0.608 against Section 2, above the threshold (0.575) and above P6 "What does Section 5 contain?" (0.589), which must pass. So it gets an answer built from Section 2 text instead of "I do not know". No single threshold separates the two: 0.62 drops parental leave but also breaks P6. Splitting by subsection did not separate them in a simulation (P6 0.556 to 0.574, parental leave 0.613 to 0.629). Mitigation: a real LLM with the grounding prompt answers "I do not know" when the context does not answer the question. The mock cannot do that. Full scores: section 5, "Threshold calibration".
+
 TODO(Fer): fill this in after the red-team round. Be honest. For example: phrase lists and regex can be bypassed by paraphrase. What would you use in production?
 
 ## 7. Interface
