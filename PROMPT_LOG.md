@@ -116,6 +116,82 @@ TODO(Fer): which signals you adopted, what you rewrote in the spec, what you rej
 
 ---
 
+## Entry 1: Agent check
+
+- Time: 2026-12-02
+- Tool: Orca, Claude Code main session
+- Agent: orchestrator
+- Phase: Docs
+- Spec section: 5.2
+
+**Goal**
+
+Check the subagent definitions before the parallel block: model and tools of each one.
+
+**Prompt 1 (verbatim)**
+
+> Sin ejecutar nada: dime qué subagentes personalizados ves en este proyecto (.claude/agents), con el modelo y las herramientas de cada uno.
+
+**What the AI produced**
+
+- The four subagents and their tools, taken from its own context without reading files. It said it could not see the models without reading the files, and asked first.
+- A finding: `red-team` is described as read-only, but it has Bash, so it can change files through shell commands. Entry 0 had the same claim ("The red-team agent is read-only").
+
+**Prompt 2 (verbatim)**
+
+> Sí, lee los 4 y confirma el modelo de cada uno.
+>
+> Luego, en red-team.md: quita "Read-only" de la descripción y pon "No Write or Edit tools. Bash only to run attacks."
+>
+> En SPEC.md, sección 5.2, agrega la regla: antes y después de cada corrida de red-team, el orquestador corre git status. Cualquier cambio se descarta y se reporta como hallazgo.
+>
+> Enséñame el diff antes de guardar.
+
+**What the AI produced**
+
+- Models confirmed: `rag-builder`, `privacy-engineer` and `docker-packager` on sonnet, `red-team` on opus. They match `SPEC.md` 5.2.
+- A second finding: `red-team` on opus breaks my global rule that subagents run one model below the orchestrator.
+- The diff, not saved. Plus three gaps in my rule: two more lines in `SPEC.md` still said read-only; `git status` does not see ignored paths such as `chroma_db/` or files in `/tmp`; and "discard" means `git restore` plus `git clean`, which deletes without asking and destroys the evidence.
+
+**Prompt 3 (verbatim)**
+
+> Sí a los puntos 1, 2 y 3. Ajustes:
+>
+> - Punto 2: si el hash del vector store cambia solo por consultarlo, compara contenido (número de chunks y escaneo de SSN) en vez de bytes.
+> - Punto 3: antes de cada corrida de red-team haz commit para partir de árbol limpio. Guarda el diff como evidencia. Nunca git clean a ciegas: primero git clean -n y me preguntas.
+> - red-team se queda en opus. Escribe la excepción en SPEC 5.2 con esta razón: [tu razón, con tus palabras].
+>
+> Guarda y haz commit.
+
+**What the AI produced**
+
+- `red-team.md`: description now says "No Write or Edit tools. Bash only to run attacks." Commit `a703b3b`.
+- `SPEC.md` 5.2, commit `6d67063`:
+  - The table and the "Why this split" bullet now say "No Write or Edit tools" instead of read-only.
+  - The opus exception for `red-team`, with the reason in the AI's words: it is the last check before delivery, and a weaker attacker finds fewer bypasses.
+  - Five rules for each `red-team` run: commit first, `git status --porcelain --ignored` before and after, a hash of `chroma_db/` with a content check as fallback, any change saved as evidence and reported as a finding, and `git clean -n` with my approval before any delete.
+- Open points it raised: `git clean -n` without `-x` does not list ignored files, so a changed `chroma_db/` is better rebuilt with `ingest`; and it did not verify whether a Chroma query changes the bytes on disk.
+
+**Prompt 4 (verbatim)**
+
+> Agrega a PROMPT_LOG.md la "Entry 1: Agent check" con mis prompts de esta sesión tal cual, palabra por palabra, y un resumen corto de tus respuestas. Incluye que detectaste que red-team no era read-only y cómo lo resolvimos. No toques la Entry 0. Haz commit.
+
+**How I verified it**
+
+I read the diff before anything was saved, and approved each change. Both commits are on `Fernando/orquestador`, not pushed.
+
+**What was wrong, or what I pushed back on**
+
+- "Read-only" was a false guarantee. The real limit is the tool list, and Bash can write files. The fix has two layers: honest wording in the agent definition, and a check from outside the agent (git and the vector store), so the guarantee does not depend on the agent following its own prompt.
+- My first rule was too weak. It ran plain `git status`, which misses ignored paths, and it discarded changes, which would destroy the evidence. I accepted the AI's three additions and adjusted two of them.
+- I kept `red-team` on opus against my own model rule, and wrote the exception down instead of leaving it implicit.
+
+**Result**
+
+`red-team.md` and `SPEC.md` 5.2 updated in two commits. TODO(Fer): decide whether to add the `chroma_db/` rebuild rule to the spec.
+
+---
+
 <!-- GUIA: De aqui para abajo son plantillas. Copia el bloque que necesites y borra las plantillas al final. -->
 
 ## Entry N: short title
