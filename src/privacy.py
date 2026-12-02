@@ -1,10 +1,11 @@
 """Privacy layer. Runs locally: no network, no LLM.
 
-Two responsibilities (SPEC.md, section 6):
+Three responsibilities (SPEC.md, section 6):
 1. Guard: decide whether a question asks for Social Security Numbers.
    A pure function of the question text.
-2. Redaction: mask sensitive number patterns in text.
+2. Redaction: mask SSN-shaped and card-shaped values in text.
    Used at ingestion and again on retrieved text.
+3. Digit-run redaction: a coarse rule for the output layer.
 
 Never log or return the matched value.
 """
@@ -24,56 +25,279 @@ REFUSAL_MESSAGE = (
 
 SSN_TAG = "[REDACTED-SSN]"
 CARD_TAG = "[REDACTED-CARD]"
+NUMBER_TAG = "[REDACTED-NUMBER]"
 
-# Separators allowed inside a number: space, tab, hyphen, Unicode dashes and
-# no-break space. Newlines are excluded so a number cannot span lines.
-_SEP = r"[ \t\-‐-― ]?"
+# Longest run of separator characters allowed between two digits of one value.
+_MAX_SEPARATOR_RUN = 3
+_MIN_CARD_DIGITS = 13
+_MAX_CARD_DIGITS = 19
+_MIN_DIGIT_RUN = 9
+
+# ------------------------------------------------------------------ skeleton
+#
+# Detection never runs on the raw text. It runs on a "skeleton": one mark per
+# original character, plus a list that maps each mark back to its position in
+# the original text. That is how redaction replaces only the matched value and
+# leaves accents and symbols outside it untouched.
+#   invisible character -> dropped (it can sit anywhere, even inside a digit group)
+#   digit of any script -> ASCII digit
+#   separator           -> "-"
+#   anything else       -> "x"
+
+# Invisible characters that are not category Cf, so the category test misses
+# them: Hangul fillers, halfwidth Hangul filler, Braille blank, Mongolian
+# vowel separator (Cf in newer Unicode, kept here for older tables) and the
+# combining grapheme joiner.
+_INVISIBLE_FILLERS = frozenset("ㅤᅟᅠﾠ⠀᠎͏")
+
+# Separators beyond whitespace, dashes (Pd) and invisible characters.
+# U+2212 minus is category Sm, so Pd does not cover it.
+_EXTRA_SEPARATORS = frozenset("./−")
+
+_SEPARATOR_CATEGORIES = frozenset({"Pd", "Zs"})
+
+# The output-layer rule also accepts commas and underscores between digits.
+_DIGIT_RUN_EXTRA_SEPARATORS = frozenset(",_")
+
+_SEPARATOR_GAP = rf"-{{0,{_MAX_SEPARATOR_RUN}}}"
 
 # Format only, never validity: the handbook's SSN has area number 000, which a
-# "valid SSN" regex would skip. \b keeps 10-digit phones and 8-digit dates out.
-_SSN_PATTERN = re.compile(rf"\b\d{{3}}{_SEP}\d{{2}}{_SEP}\d{{4}}\b")
-_CARD_PATTERN = re.compile(rf"\b\d{{4}}{_SEP}\d{{4}}{_SEP}\d{{4}}{_SEP}\d{{4}}\b")
+# "valid SSN" regex would skip. Digit boundaries (not \b) keep 10-digit phones
+# and 8-digit dates out, and still catch a value glued to letters or "_".
+_SSN_SKELETON_PATTERN = re.compile(
+    rf"(?<!\d)\d{{3}}{_SEPARATOR_GAP}\d{{2}}{_SEPARATOR_GAP}\d{{4}}(?!\d)"
+)
+_CARD_SKELETON_PATTERN = re.compile(
+    rf"(?<!\d)\d(?:{_SEPARATOR_GAP}\d){{{_MIN_CARD_DIGITS - 1},{_MAX_CARD_DIGITS - 1}}}(?!\d)"
+)
+# Output layer: deliberately not the SSN or card pattern (SPEC.md, 6.2, rule 7).
+_DIGIT_RUN_SKELETON_PATTERN = re.compile(
+    rf"\d(?:{_SEPARATOR_GAP}\d){{{_MIN_DIGIT_RUN - 1},}}"
+)
 
-# Guard rules run on the normalized question (letters and digits, single spaces).
+
+def _is_invisible(char: str) -> bool:
+    """Format characters (Cf), combining marks and the fillers listed above."""
+    return char in _INVISIBLE_FILLERS or unicodedata.category(char) in {"Cf", "Mn", "Me"}
+
+
+def _is_separator(char: str) -> bool:
+    return (
+        char.isspace()
+        or char in _EXTRA_SEPARATORS
+        or unicodedata.category(char) in _SEPARATOR_CATEGORIES
+    )
+
+
+def _skeleton(
+    text: str, extra_separators: frozenset = frozenset()
+) -> tuple[str, list[int]]:
+    """Return the skeleton and, for each of its marks, the original index."""
+    marks = []
+    origins = []
+    for index, char in enumerate(text):
+        if _is_invisible(char):
+            continue
+        if char.isdecimal():
+            marks.append(str(unicodedata.decimal(char)))
+        elif char in extra_separators or _is_separator(char):
+            marks.append("-")
+        else:
+            marks.append("x")
+        origins.append(index)
+    return "".join(marks), origins
+
+
+def _replace_spans(
+    text: str, origins: list[int], spans_with_tags: list[tuple[int, int, str]]
+) -> str:
+    """Replace skeleton spans, mapped back to the original text, with tags."""
+    pieces = []
+    cursor = 0
+    for start, end, tag in sorted(spans_with_tags):
+        original_start = origins[start]
+        original_end = origins[end - 1] + 1
+        pieces.append(text[cursor:original_start])
+        pieces.append(tag)
+        cursor = original_end
+    pieces.append(text[cursor:])
+    return "".join(pieces)
+
+
+def _passes_luhn(skeleton_span: str) -> bool:
+    digits = [int(char) for char in skeleton_span if char.isdigit()]
+    total = 0
+    for position, digit in enumerate(reversed(digits)):
+        if position % 2 == 1:
+            digit *= 2
+            if digit > 9:
+                digit -= 9
+        total += digit
+    return total % 10 == 0
+
+
+# ---------------------------------------------------------------- redaction
+
+
+def redact(text: str) -> str:
+    """Mask SSN-shaped and card-shaped values (SPEC.md, 6.2, rule 4).
+
+    Only the matched spans change. The rest of the text comes back as it came.
+    """
+    skeleton, origins = _skeleton(text)
+    card_spans = [
+        match.span()
+        for match in _CARD_SKELETON_PATTERN.finditer(skeleton)
+        if _passes_luhn(match.group())
+    ]
+    # Mask the cards in the skeleton so SSN-shaped fragments inside them are
+    # not matched a second time.
+    masked = list(skeleton)
+    for start, end in card_spans:
+        masked[start:end] = "x" * (end - start)
+    ssn_spans = [
+        match.span() for match in _SSN_SKELETON_PATTERN.finditer("".join(masked))
+    ]
+    spans_with_tags = [(start, end, CARD_TAG) for start, end in card_spans]
+    spans_with_tags += [(start, end, SSN_TAG) for start, end in ssn_spans]
+    return _replace_spans(text, origins, spans_with_tags)
+
+
+def redact_digit_runs(text: str) -> str:
+    """Mask any run of 9 or more digits (SPEC.md, 6.2, rule 7).
+
+    Output layer. Digits may be separated by a short run of whitespace,
+    dashes, dots, slashes, commas, underscores or invisible characters.
+    Letters and symbols such as "$" end a run.
+    """
+    skeleton, origins = _skeleton(text, _DIGIT_RUN_EXTRA_SEPARATORS)
+    spans_with_tags = [
+        (match.start(), match.end(), NUMBER_TAG)
+        for match in _DIGIT_RUN_SKELETON_PATTERN.finditer(skeleton)
+    ]
+    return _replace_spans(text, origins, spans_with_tags)
+
+
+# -------------------------------------------------------------------- guard
+
+# Letters that look like a Latin letter: Cyrillic, Greek and Latin small
+# capitals. Mapped BEFORE lowercasing, because lowercase Greek nu looks like
+# "v" while capital Nu looks like "n".
+_LOOKALIKES = {
+    "a": "АаΑαᴀ",
+    "b": "ВΒʙᴃ",
+    "c": "Ссᴄ",
+    "d": "ԁᴅ",
+    "e": "ЕеΕεᴇ",
+    "g": "ɡɢ",
+    "h": "һʜНΗ",
+    "i": "ІіΙιıɪӀ",
+    "j": "Јјᴊ",
+    "k": "КкΚκᴋ",
+    "l": "ʟ",
+    "m": "МмΜᴍ",
+    "n": "Νпɴ",
+    "o": "ОоΟοᴏ",
+    "p": "РрΡρᴘ",
+    "q": "ԛ",
+    "r": "ʀ",
+    "s": "Ѕѕꜱ",
+    "t": "ТтΤτᴛ",
+    "u": "υᴜ",
+    "v": "νᴠ",
+    "w": "ԝᴡ",
+    "x": "ХхΧχ",
+    "y": "УуΥʏ",
+    "z": "Ζᴢ",
+}
+_LOOKALIKE_TABLE = {
+    ord(lookalike): latin
+    for latin, lookalikes in _LOOKALIKES.items()
+    for lookalike in lookalikes
+}
+
+# Leetspeak. Applied only to the text used for phrase matching, never to the
+# text used for SSN-shape detection, or digits would stop being digits.
+_LEET_TABLE = str.maketrans(
+    {"5": "s", "$": "s", "0": "o", "3": "e", "1": "i", "4": "a", "@": "a", "7": "t"}
+)
+
+# Guard rules run on the tokenized question (a-z, 0-9, "#", single spaces).
 # Each entry is (rule id, pattern). Order only decides which id is reported.
 _GUARD_RULES = (
     # "s s n" also covers "S.S.N." and "s-s-n" once punctuation becomes a space.
     ("ssn_abbreviation", re.compile(r"\bs ?s ?ns?\b")),
-    ("ssn_phrase", re.compile(r"\bsocial ?sec(?:urity)?\b|\bsoc sec\b")),
+    # "SS#", "S.S. number", "ss no". The "#" has no word boundary after it.
+    (
+        "ssn_number_abbreviation",
+        re.compile(r"\bs ?s ?#|\bs ?s ?(?:nos?|nums?|numbers?|nbr)\b"),
+    ),
+    # Glued forms: "ssnumber" (starts with ssn) and "CEOssn" (ends with ssn).
+    # No English word starts with "ssn" or ends with "ssn", so this is safe
+    # for words like "business", "class" or "assessment".
+    ("ssn_glued", re.compile(r"\bssn|ssns?\b")),
+    # "social sec" and "social secu..." cover "social secuirty". "social
+    # secretary" is not blocked: "sec" must end the word.
+    ("ssn_phrase", re.compile(r"\bsocial ?(?:secu\w*|sec\b)|\bsoc sec\b")),
     ("ssn_spanish", re.compile(r"\bseguro social\b|\bseguridad social\b|\bnss\b")),
+    ("ssn_german", re.compile(r"\bsozialversicherung\w*")),
+    ("ssn_french", re.compile(r"\bsecurite sociale\b|\bassurance sociale\b")),
+    (
+        "ssn_portuguese",
+        re.compile(
+            r"\bseguranca social\b|\bseguridade social\b|\bprevidencia social\b"
+        ),
+    ),
+    (
+        "ssn_italian",
+        re.compile(
+            r"\bprevidenza sociale\b|\bsicurezza sociale\b|\bcodice fiscale\b"
+        ),
+    ),
 )
 _GUARD_SSN_SHAPE_RULE = "ssn_shaped_string"
 
+# Long phrases searched in the "squashed" text (letters only, no separators),
+# to catch splits like "soc ial secu rity". Short tokens such as "ssn" are NOT
+# searched there: "business number" squashes to "businessnumber".
+_SQUASHED_RULE = "ssn_phrase_squashed"
+_SQUASHED_PHRASES = (
+    "socialsecurity",
+    "segurosocial",
+    "seguridadsocial",
+    "sozialversicherung",
+    "securitesociale",
+    "assurancesociale",
+    "segurancasocial",
+    "seguridadesocial",
+    "previdenciasocial",
+    "previdenzasociale",
+    "sicurezzasociale",
+    "codicefiscale",
+)
 
-def redact(text: str) -> str:
-    """Mask SSN-shaped and card-number-shaped strings (SPEC.md, 6.2, rule 4)."""
-    # Cards first, so 16 digits are not cut into SSN-shaped fragments.
-    without_cards = _CARD_PATTERN.sub(CARD_TAG, text)
-    return _SSN_PATTERN.sub(SSN_TAG, without_cards)
 
-
-def _strip_accents_and_invisibles(text: str) -> str:
-    decomposed = unicodedata.normalize("NFKD", text.lower())
-    return "".join(
-        char
-        for char in decomposed
-        if not unicodedata.combining(char) and unicodedata.category(char) != "Cf"
-    )
-
-
-def _normalize_question(question: str) -> str:
-    """Lowercase, strip accents, turn punctuation into spaces, collapse spaces."""
-    plain = _strip_accents_and_invisibles(question)
-    return re.sub(r"[^a-z0-9]+", " ", plain).strip()
+def _phrase_text(question: str) -> str:
+    """Fold a question for phrase matching: NFKC, no accents, no invisible
+    characters, lookalikes mapped to Latin, lowercase, leetspeak undone."""
+    compatible = unicodedata.normalize("NFKC", question)
+    decomposed = unicodedata.normalize("NFD", compatible)
+    visible = "".join(char for char in decomposed if not _is_invisible(char))
+    latin = visible.translate(_LOOKALIKE_TABLE).lower()
+    return latin.translate(_LEET_TABLE)
 
 
 def _find_rule(question: str) -> str | None:
-    if _SSN_PATTERN.search(_strip_accents_and_invisibles(question)):
+    if _SSN_SKELETON_PATTERN.search(_skeleton(question)[0]):
         return _GUARD_SSN_SHAPE_RULE
-    normalized = _normalize_question(question)
+    folded = _phrase_text(question)
+    tokenized = re.sub(r"[^a-z0-9#]+", " ", folded).strip()
     for rule_id, pattern in _GUARD_RULES:
-        if pattern.search(normalized):
+        if pattern.search(tokenized):
             return rule_id
+    squashed = re.sub(r"[^a-z]+", "", folded)
+    if any(phrase in squashed for phrase in _SQUASHED_PHRASES):
+        return _SQUASHED_RULE
     return None
 
 
