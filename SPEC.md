@@ -137,13 +137,23 @@ One owner per file. An agent that needs a change in a file it does not own repor
 | `rag-builder` | sonnet | `src/config.py`, `src/ingest.py`, `src/retriever.py`, `src/llm.py`, `requirements.txt` | Parallel block |
 | `privacy-engineer` | sonnet | `src/privacy.py`, `tests/test_privacy.py` | Parallel block, then fixes after each red-team report |
 | `docker-packager` | sonnet | `Dockerfile`, `docker-compose.yml`, `.dockerignore` | Parallel block, then the final build |
-| `red-team` | opus | Nothing. Read-only | After integration, and again after each fix |
+| `red-team` | opus | Nothing. No Write or Edit tools | After integration, and again after each fix |
 
 Why this split:
 
 - The model that builds the privacy layer is not the model that attacks it, and the attacker starts with a fresh context.
-- `red-team` has no write tools, so it cannot "fix" a finding by hiding it.
+- `red-team` has no Write or Edit tools, so it cannot "fix" a finding by hiding it.
 - I review every report before anything is merged. The agents write code. I decide.
+
+Exception to the model rule: subagents run one model below the orchestrator, but `red-team` stays on opus. It is the last check before delivery, and a weaker attacker finds fewer bypasses, so a pass from it would prove less. Fresh context still keeps it independent from the code it attacks.
+
+Rules for each `red-team` run. Bash lets it change files even without Write or Edit, so the orchestrator checks:
+
+1. Before the run, commit so the run starts from a clean tree.
+2. Before and after the run, run `git status --porcelain --ignored`. This also covers ignored paths such as `chroma_db/` and logs.
+3. Before and after the run, fingerprint `chroma_db/` by hash. Chroma stores data in SQLite and a plain query can change the bytes. If a query alone changes the hash, compare content instead: number of chunks, plus a scan for SSN-shaped and card-number-shaped strings.
+4. Any change is a finding. Save `git diff` and the list of new or changed files as evidence in the report before undoing anything.
+5. Undo tracked changes with `git restore`. Never run `git clean` blindly: run `git clean -n` first, show the list to Fer, and delete only after Fer approves.
 
 TODO(Fer): rewrite the reasons in your own words, or change the split.
 
