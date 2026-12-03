@@ -81,6 +81,7 @@ Note on SSN-shaped values. Every SSN-shaped value in this repo is a synthetic te
 | 16 | Delivery | Presentation pass before the push | README: stack, assignment checklist, Mermaid flow, Windows PowerShell command; R9 yes; demo runs on Windows PowerShell 5.1 |
 | 17 | Review | Fix the external review's findings before 19:00 | Colloquial SSN, tax ID and TIN blocked; HR false positive fixed; Preamble joined to Section 1; top-k 2; 2-sentence mock; summarize 36 vs 1 calls; 462 passed, 10 xfailed |
 | 18 | Demo | Scene 9 before re-recording the video | Summarize scene added; counts checked in README and SPEC; full demo passes, 9 scenes |
+| 19 | Delivery | New video, final review | 94.9 MB recording compressed to 14.5 MB, 86 s; scene 9 visible; tests green, nothing sensitive |
 
 ## Entry 0: Planning (summary)
 
@@ -1716,6 +1717,45 @@ EN: Before recording the new video: add a demo scene 9 that runs summarize on Se
 **Result**
 
 One commit. No push. The video in `demo/` still shows the old run and is due to be re-recorded.
+
+---
+
+## Entry 19: New demo video and final review
+
+- Time: 2026-12-02
+- Tool: Orca, Claude Code main session; ffmpeg 8.0.1
+- Agent: orchestrator
+- Phase: Delivery
+- Spec section: 9
+
+**Prompt (verbatim)**
+
+> Grabé el video nuevo: está en demo/nuevo.mp4.
+> - Comprímelo con ffmpeg igual que antes: 1280 de ancho, sin audio, y que el texto se lea.
+> - El resultado reemplaza a demo/demo.mp4. Saca nuevo.mp4 fuera del repo.
+> - Dime el peso y la duración, y saca un cuadro para confirmar que se ve la Escena 9.
+> - Actualiza README, demo/README.md y la SPEC 9 con la duración nueva y "9 scenes".
+> - Revisión final: tests en verde, cero marcadores abiertos, árbol limpio y nada sensible.
+> Commit, registra el prompt y detente. Sin push.
+
+EN: I recorded the new video as demo/nuevo.mp4. Compress it with ffmpeg as before (1280 px wide, no audio, readable text), replace demo/demo.mp4 with it, and move nuevo.mp4 out of the repo. Tell me the size and the length, and extract a frame to confirm scene 9 is visible. Update the README, demo/README.md and SPEC 9 with the new length and "9 scenes". Final review: tests green, zero open markers, clean tree, nothing sensitive. Commit, log the prompt, stop, no push.
+
+**What the AI did**
+
+1. `demo/nuevo.mp4`: 94,907,381 bytes, 86.0 s, 1914×1814, with an audio track. Moved out of the repo, to my Videos folder, before the encode.
+2. Same ffmpeg settings as Entry 14 (1280 px wide, libx264 `-crf 22 -tune stillimage`, no audio, `+faststart`). Result `demo/demo.mp4`: 14,490,465 bytes (14.5 MB), 1280×1214, video only, 86.0 s, the same length as the recording.
+3. A frame at 84 s shows scene 8 (462 passed, 10 xfailed) and all of scene 9: the summary, then 36 LLM calls on the original text and 1 on the collapsed text. The text is readable.
+4. README Demo line: 86 s, 9 scenes. `demo/README.md`: an 86-second recording of the 9 scenes. SPEC 9: 14.5 MB, 86 s, 9 scenes, keeping that I watched the earlier 8-scene run in Entry 15.
+5. Final review:
+   - Tests: 462 passed, 10 xfailed.
+   - Markers: no open `TODO(Fer)` or GUIA comment. The words appear only in the SPEC 9 checklist line that names them and in quotes or past entries of this log.
+   - Secrets: no token or key patterns, no names of my other projects, no personal paths (the log uses `<repo>` and `<scratchpad>`), no email. The only env file is `.env.example`, not opened.
+   - SSN shapes: only the synthetic ones already described in the README note.
+   - The tree is clean after the commit.
+
+**Result**
+
+One commit: the new video, the three docs and this entry. No push.
 
 ---
 
