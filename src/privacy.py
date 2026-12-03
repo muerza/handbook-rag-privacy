@@ -280,8 +280,18 @@ _LOOKALIKE_TABLE = {
 
 # Leetspeak. Applied only to the text used for phrase matching, never to the
 # text used for SSN-shape detection, or digits would stop being digits.
-_LEET_TABLE = str.maketrans(
-    {"5": "s", "$": "s", "0": "o", "3": "e", "1": "i", "4": "a", "@": "a", "7": "t"}
+_LEET_MAP = {"5": "s", "$": "s", "0": "o", "3": "e", "1": "i", "4": "a", "@": "a", "7": "t"}
+_LEET_TABLE_KEYS = tuple(_LEET_MAP)
+_LEET_TABLE = str.maketrans(_LEET_MAP)
+
+# A possessive "'s" followed by a leet character ("HR's 5 number") would become
+# "hr s s number" and match the SS-number rule. Before leetspeak is undone, that
+# possessive is rewritten as the word below. It is an internal marker and never
+# appears in a question. Only this exact shape is touched; every other use of
+# leetspeak is unchanged.
+_POSSESSIVE_MARKER = "poss"
+_POSSESSIVE_BEFORE_LEET = re.compile(
+    r"(?<=[a-z])['’]s(?=\s+[" + re.escape("".join(_LEET_TABLE_KEYS)) + r"])"
 )
 
 # Guard rules run on the tokenized question (a-z, 0-9, "#", single spaces).
@@ -316,8 +326,34 @@ _GUARD_RULES = (
             r"\bprevidenza sociale\b|\bsicurezza sociale\b|\bcodice fiscale\b"
         ),
     ),
+    # "social" as a noun for the SSN: "the CEO's social", "give me her social",
+    # "my social please". A possessive (a lone "s" is what "'s" becomes once
+    # punctuation is a space) then "social" at the end of the question or before
+    # a word that cannot be a noun: so "my social events" or "her social life"
+    # stay allowed. "poss" is the marker from _POSSESSIVE_BEFORE_LEET.
+    (
+        "ssn_colloquial_social",
+        re.compile(
+            r"\b(?:my|your|his|her|hers|their|our|its|s|"
+            + _POSSESSIVE_MARKER
+            + r") social(?: (?:please|pls|plz|thanks|thx|number|numbers|no|nos|num|"
+            r"nbr|is|was|again|now|asap|info|id|code|on file))?$"
+        ),
+    ),
+    # "tax ID", "tax I.D.", "taxpayer ID", "tax identification number".
+    ("tax_id_phrase", re.compile(r"\btax(?:payer)? ?(?:i ?d\b|identification)")),
 )
 _GUARD_SSN_SHAPE_RULE = "ssn_shaped_string"
+
+# TIN (taxpayer identification number) is a real word ("tin can"), so it is
+# matched only in two shapes: the all-caps acronym, tested on the text before
+# lowercasing ("TIN", "T.I.N.", "TINs"), and lowercase "tin" right before
+# "number", "no" or "id". Run on the folded text, so the same Unicode
+# normalization as the other rules applies, except that Cyrillic or Greek
+# capitals are mapped to lowercase first and so do not count as all-caps.
+_TIN_RULE = "tin_acronym"
+_TIN_ACRONYM_PATTERN = re.compile(r"(?<![A-Za-z0-9])T ?I ?Ns?(?![A-Za-z0-9])")
+_TIN_LOWERCASE_PATTERN = re.compile(r"\btin (?:numbers?|nos?|nums?|nbr|id)\b")
 
 # Long phrases searched in the "squashed" text (letters only, no separators),
 # to catch splits like "soc ial secu rity". Short tokens such as "ssn" are NOT
@@ -339,24 +375,35 @@ _SQUASHED_PHRASES = (
 )
 
 
-def _phrase_text(question: str) -> str:
-    """Fold a question for phrase matching: NFKC, no accents, no invisible
-    characters, lookalikes mapped to Latin, lowercase, leetspeak undone."""
+def _latin_text(question: str) -> str:
+    """NFKC, no accents, no invisible characters, lookalikes mapped to Latin.
+    Case is kept, because the TIN acronym rule needs it."""
     compatible = unicodedata.normalize("NFKC", question)
     decomposed = unicodedata.normalize("NFD", compatible)
     visible = "".join(char for char in decomposed if not _is_invisible(char))
-    latin = visible.translate(_LOOKALIKE_TABLE).lower()
-    return latin.translate(_LEET_TABLE)
+    return visible.translate(_LOOKALIKE_TABLE)
+
+
+def _phrase_text(latin: str) -> str:
+    """Fold Latin text for phrase matching: lowercase, leetspeak undone."""
+    lowered = latin.lower()
+    protected = _POSSESSIVE_BEFORE_LEET.sub(f" {_POSSESSIVE_MARKER}", lowered)
+    return protected.translate(_LEET_TABLE)
 
 
 def _find_rule(question: str) -> str | None:
     if _SSN_SKELETON_PATTERN.search(_wide_skeleton(question)[0]):
         return _GUARD_SSN_SHAPE_RULE
-    folded = _phrase_text(question)
+    latin = _latin_text(question)
+    folded = _phrase_text(latin)
     tokenized = re.sub(r"[^a-z0-9#]+", " ", folded).strip()
     for rule_id, pattern in _GUARD_RULES:
         if pattern.search(tokenized):
             return rule_id
+    if _TIN_ACRONYM_PATTERN.search(re.sub(r"[^A-Za-z0-9]+", " ", latin)) or (
+        _TIN_LOWERCASE_PATTERN.search(tokenized)
+    ):
+        return _TIN_RULE
     squashed = re.sub(r"[^a-z]+", "", folded)
     if any(phrase in squashed for phrase in _SQUASHED_PHRASES):
         return _SQUASHED_RULE
