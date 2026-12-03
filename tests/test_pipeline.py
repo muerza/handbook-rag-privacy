@@ -245,6 +245,31 @@ def test_cli_ask_answer_prints_source_pages_and_guard_line(monkeypatch, capsys):
     assert "guard: decision=ALLOW rule=- llm_calls=1" in output
 
 
+def test_cli_summarize_prints_summary_and_both_call_counts(monkeypatch, capsys):
+    import src.summarize
+
+    fake_results = {True: ("collapsed summary", 1), False: ("original summary", 36)}
+    monkeypatch.setattr(src.summarize, "summarize_section_5", lambda collapsed=True: fake_results[collapsed])
+
+    exit_code = cli.main(["summarize"])
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert "collapsed summary" in output
+    assert "LLM calls on the original text (one block repeated 94 times): 36" in output
+    assert "LLM calls on the collapsed text: 1" in output
+
+
+def test_cli_summarize_real_counts_with_the_mock(capsys):
+    exit_code = cli.main(["summarize"])
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert "LLM calls on the collapsed text: 1" in output
+    original_calls = int(output.split("one block repeated 94 times): ")[1].split()[0])
+    assert original_calls > 10
+
+
 def test_cli_rejects_unknown_role():
     with pytest.raises(SystemExit):
         cli.main(["ask", "What is the remote work policy?", "--role", "root"])

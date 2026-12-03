@@ -3,6 +3,7 @@
     python -m src.cli ingest
     python -m src.cli ask "What is the remote work policy?"
     python -m src.cli ask "What is the CEO's annual salary?" --role admin
+    python -m src.cli summarize
 
 `ask` prints the answer, the source pages, and one line with the guard
 decision and the LLM call count (SPEC.md 6.4).
@@ -56,6 +57,9 @@ def _build_parser() -> argparse.ArgumentParser:
         default=settings.DEFAULT_ROLE,
         help="Demonstrates the retrieval filter. It is not authentication (SPEC.md 8).",
     )
+    commands.add_parser(
+        "summarize", help="Map-reduce summary of Section 5, with the LLM call count before and after collapsing."
+    )
     return parser
 
 
@@ -81,12 +85,28 @@ def _run_ingest() -> int:
     return EXIT_OK
 
 
+def _run_summarize() -> int:
+    # Section 5 is one block repeated 94 times (SPEC.md S6). Both counts are printed to show what collapsing saves.
+    from src import summarize
+
+    summary, collapsed_calls = summarize.summarize_section_5(collapsed=True)
+    _, original_calls = summarize.summarize_section_5(collapsed=False)
+    print("Section 5 summary (map-reduce over the mock LLM):")
+    print(summary)
+    print("")
+    print(f"LLM calls on the original text (one block repeated 94 times): {original_calls}")
+    print(f"LLM calls on the collapsed text: {collapsed_calls}")
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None) -> int:
     """Parse the arguments, run the command, and return the exit code."""
     args = _build_parser().parse_args(argv)
     try:
         if args.command == "ingest":
             return _run_ingest()
+        if args.command == "summarize":
+            return _run_summarize()
         print(format_answer(pipeline.answer(args.question, role=args.role)))
         return EXIT_OK
     except (FileNotFoundError, ValueError) as error:
