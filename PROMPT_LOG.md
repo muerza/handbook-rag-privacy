@@ -1772,7 +1772,7 @@ One commit: the new video, the three docs and this entry. No push.
 
 > En el README, cambia la línea del tiempo: la prueba tomó unas 5 horas en total (empecé a las 13:45 y cierro cerca de las 18:45, hora de México). Revisa que no quede "about 4 hours" en ningún archivo. Commit, registra el prompt y detente. Sin push.
 
-EN: Change the README timeline line: the test took about 5 hours in total (I started at 13:45 and close around 18:45, Mexico City time). Check that "about 4 hours" is not left in any file. Commit, log the prompt, stop, no push.
+EN: Change the README timeline line: the test took about 5 hours in total (I started at 13:45 and close around 18:45, Mexico City time). Check that the old 4-hour figure is not left in any file. Commit, log the prompt, stop, no push.
 
 **What the AI did**
 
