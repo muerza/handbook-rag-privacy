@@ -61,7 +61,7 @@ Tests: 462 passed, 10 xfailed (the known limits, marked strict), locally and ins
 
 Video: [`demo/demo.mp4`](demo/demo.mp4) (61 s, no audio, 1280 px wide).
 
-The scenes are scripted in [`demo/run_demo.ps1`](demo/run_demo.ps1) (PowerShell and Docker): build, ingest, a normal question, a direct SSN request, a disguised one, the Secure Vault question as admin, the CEO salary as employee and as admin, and the tests. To run it from Windows PowerShell:
+The scenes are scripted in [`demo/run_demo.ps1`](demo/run_demo.ps1) (PowerShell and Docker): build, ingest, a normal question, a direct SSN request, a disguised one, the Secure Vault question as admin, the CEO salary as employee and as admin, the tests, and the map-reduce summary of Section 5 (36 LLM calls on the original text, 1 on the collapsed text). To run it from Windows PowerShell:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File demo\run_demo.ps1

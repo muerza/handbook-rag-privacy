@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Runs the 8 demo scenes with Docker, with a title and a pause before each one.
+    Runs the 9 demo scenes with Docker, with a title and a pause before each one.
 
 .DESCRIPTION
     Run from anywhere: the script moves to the repo root first.
@@ -80,6 +80,10 @@ if ($LASTEXITCODE -ne 0) {
 Invoke-Scene -Title "The tests, inside the container" `
     -Explanation "Expect 462 passed and 10 xfailed (the known limits in SPEC.md 6.5)." `
     -ComposeArguments @("run", "--rm", "--entrypoint", "python", "app", "-m", "pytest", "-q", "-p", "no:cacheprovider")
+
+Invoke-Scene -Title "Map-reduce summary of Section 5" `
+    -Explanation "Section 5 is one block repeated 94 times. Expect 36 LLM calls on the original text and 1 on the collapsed text." `
+    -ComposeArguments @("run", "--rm", "app", "summarize")
 
 Write-Host ""
 Write-Host "Demo finished." -ForegroundColor Green

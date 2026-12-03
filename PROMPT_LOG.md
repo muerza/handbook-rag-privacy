@@ -80,6 +80,7 @@ Note on SSN-shaped values. Every SSN-shaped value in this repo is a synthetic te
 | 15 | Delivery | Close the spec | SPEC final; R1 to R8 done, R9 waits for the push; every Definition of done item ticked with its log entry |
 | 16 | Delivery | Presentation pass before the push | README: stack, assignment checklist, Mermaid flow, Windows PowerShell command; R9 yes; demo runs on Windows PowerShell 5.1 |
 | 17 | Review | Fix the external review's findings before 19:00 | Colloquial SSN, tax ID and TIN blocked; HR false positive fixed; Preamble joined to Section 1; top-k 2; 2-sentence mock; summarize 36 vs 1 calls; 462 passed, 10 xfailed |
+| 18 | Demo | Scene 9 before re-recording the video | Summarize scene added; counts checked in README and SPEC; full demo passes, 9 scenes |
 
 ## Entry 0: Planning (summary)
 
@@ -1685,6 +1686,36 @@ EN: An external review found 4 risks; the pushed version is the backup; cut-off 
 **Result**
 
 Commits: `1b9cf63` (`privacy-engineer`), `431e23b` (`rag-builder`), `0bb759e` (orchestrator code), then the docs and this entry. 462 passed, 10 xfailed, locally and inside the container. Done before the 19:00 cut-off. No push.
+
+---
+
+## Entry 18: Demo scene 9 before the new video
+
+- Time: 2026-12-02
+- Tool: Orca, Claude Code main session; Docker Desktop
+- Agent: orchestrator
+- Phase: Demo
+- Spec section: 7, 9
+
+**Prompt (verbatim)**
+
+> Antes de grabar el video nuevo:
+> - Agrega al demo una escena 9: el comando summarize sobre la Sección 5, mostrando las dos cuentas de llamadas al LLM (36 sobre el texto original contra 1 sobre el colapsado).
+> - Actualiza el texto de la escena de tests al número nuevo: 462 passed, 10 xfailed.
+> - Revisa que README y SPEC digan 462, 10 y 5 chunks en todos lados.
+> Corre el demo completo sin pausas y dime si salió bien. Commit y detente. Sin push.
+
+EN: Before recording the new video: add a demo scene 9 that runs summarize on Section 5 and shows both LLM call counts (36 on the original text, 1 on the collapsed text); update the tests scene to 462 passed, 10 xfailed; check that the README and the SPEC say 462, 10 and 5 chunks everywhere. Run the full demo without pauses, tell me if it passed, commit and stop, no push.
+
+**What the AI did**
+
+1. `demo/run_demo.ps1`: scene 9 runs `docker compose run --rm app summarize`, with a title that says what to expect. The tests scene already expected 462 and 10 since Entry 17. The script header and `demo/README.md` now say 9 scenes; the README Demo section lists the new scene.
+2. README and SPEC: no "383", "11 xfailed" or "6 chunks" left. Two SPEC 9 checklist lines still quoted the old counts from Entries 10 and 13; they now state 5 chunks and 462 passed, 10 xfailed, and keep the older entries as earlier evidence. The SPEC 9 line on the video still says 8 scenes, because that is what Fer watched in Entry 15.
+3. `demo/run_demo.ps1 -PauseSeconds 0`: exit 0 in 65 s. Ingest 5 chunks; BLOCK with `llm_calls=0` in scenes 4 and 5; `[REDACTED-SSN]` in scene 6; "I do not know." for the employee and the answer for the admin in scene 7; 462 passed, 10 xfailed in scene 8; 36 and 1 LLM calls in scene 9. 0 dashed SSN shapes in the output.
+
+**Result**
+
+One commit. No push. The video in `demo/` still shows the old run and is due to be re-recorded.
 
 ---
 

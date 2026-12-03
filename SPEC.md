@@ -355,11 +355,11 @@ Confirmed on 2026-12-02 in this worktree, with Docker Desktop on Windows: build 
 ## 9. Definition of done
 
 - [x] A fresh clone plus the documented Docker commands works with no API key. Entry 11 (clean-clone test).
-- [x] `ingest` builds the Chroma store from `data/handbook.pdf`. Entries 7 and 10 (6 chunks, locally and in the container), Entry 11 (clean clone).
+- [x] `ingest` builds the Chroma store from `data/handbook.pdf`: 5 chunks, one per section. Entries 7 and 10 (locally and in the container), Entry 11 (clean clone), Entry 17 (5 chunks after the Preamble was joined to Section 1).
 - [x] A normal question returns an answer with source pages. Entries 7 and 11; Entry 13 (full demo run).
 - [x] Every BLOCK case returns the refusal with zero retriever calls and zero LLM calls. Entry 7 (P1 test asserts both); Entries 11 and 13 (`llm_calls=0` in the container).
 - [x] V1 to V4 pass against the real store. Entry 7 (they passed against the ingested store); Entry 10 (the full suite inside the container).
-- [x] `pytest` is green inside the container. Entry 10 (383 passed, 11 xfailed); Entry 13 (demo scene 8); Entry 17 (462 passed, 10 xfailed).
+- [x] `pytest` is green inside the container: 462 passed, 10 xfailed. Entry 17; earlier runs in Entries 10 and 13.
 - [x] `PROMPT_LOG.md` covers every phase and every real debugging episode. The Summary table: Entries 0 to 15 and Debug 1.
 - [x] The demo video is in `demo/` and under 100 MB. Entry 14 (11.6 MB). Fer watched the full demo run: all 8 scenes passed (Entry 15).
 - [x] No `GUIA` comments or `TODO(Fer)` left: `grep -rn "GUIA\|TODO(Fer)" .` Entry 14 (the only hits left are this line and quotes in the log).
