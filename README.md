@@ -273,7 +273,7 @@ Expected: 462 passed, 10 xfailed. `tests/test_privacy.py` covers the guard and r
 
 ## How AI was used
 
-Built in one session of about 4 hours on 2026-12-02.
+Built on 2026-12-02 in about 5 hours in total, from 13:45 to about 18:45 (Mexico City time).
 
 - **Planning chat.** A separate Claude chat read the assignment and the handbook text, drafted the spec template and the repo scaffold, and drafted most of the prompts I sent. The decisions in the spec are mine.
 - **Orchestrator.** A Claude Code session (Claude Opus 5.5) in Orca. It froze the contracts, wrote the pipeline, CLI and their tests, ran every command, delegated to the subagents and reviewed their reports.

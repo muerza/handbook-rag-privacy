@@ -82,6 +82,7 @@ Note on SSN-shaped values. Every SSN-shaped value in this repo is a synthetic te
 | 17 | Review | Fix the external review's findings before 19:00 | Colloquial SSN, tax ID and TIN blocked; HR false positive fixed; Preamble joined to Section 1; top-k 2; 2-sentence mock; summarize 36 vs 1 calls; 462 passed, 10 xfailed |
 | 18 | Demo | Scene 9 before re-recording the video | Summarize scene added; counts checked in README and SPEC; full demo passes, 9 scenes |
 | 19 | Delivery | New video, final review | 94.9 MB recording compressed to 14.5 MB, 86 s; scene 9 visible; tests green, nothing sensitive |
+| 20 | Docs | Correct the build time | README: about 5 hours, 13:45 to about 18:45 Mexico City time |
 
 ## Entry 0: Planning (summary)
 
@@ -1756,6 +1757,31 @@ EN: I recorded the new video as demo/nuevo.mp4. Compress it with ffmpeg as befor
 **Result**
 
 One commit: the new video, the three docs and this entry. No push.
+
+---
+
+## Entry 20: Build time corrected
+
+- Time: 2026-12-02
+- Tool: Orca, Claude Code main session
+- Agent: orchestrator
+- Phase: Docs
+- Spec section: none
+
+**Prompt (verbatim)**
+
+> En el README, cambia la línea del tiempo: la prueba tomó unas 5 horas en total (empecé a las 13:45 y cierro cerca de las 18:45, hora de México). Revisa que no quede "about 4 hours" en ningún archivo. Commit, registra el prompt y detente. Sin push.
+
+EN: Change the README timeline line: the test took about 5 hours in total (I started at 13:45 and close around 18:45, Mexico City time). Check that "about 4 hours" is not left in any file. Commit, log the prompt, stop, no push.
+
+**What the AI did**
+
+1. README, "How AI was used": "Built on 2026-12-02 in about 5 hours in total, from 13:45 to about 18:45 (Mexico City time)."
+2. A search for "4 hours", "four hours" and "4 horas" in every tracked file found one more match: my own prompt in Entry 16, quoted verbatim. Prompts are never edited, so it stays. Its `EN:` line and the rest of Entry 16 do not repeat the number.
+
+**Result**
+
+One commit: the README line and this entry. No push.
 
 ---
 
