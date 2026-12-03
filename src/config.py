@@ -78,7 +78,7 @@ def load_settings() -> Settings:
         CHUNK_SIZE=800,
         CHUNK_OVERLAP=100,
         CANDIDATES=20,
-        DEFAULT_TOP_K=4,
+        DEFAULT_TOP_K=2,
         MMR_LAMBDA=0.5,
         RELEVANCE_THRESHOLD=_env_float("RELEVANCE_THRESHOLD", 0.575),
         DEFAULT_ROLE="employee",

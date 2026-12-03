@@ -13,6 +13,7 @@ from functools import lru_cache
 
 import numpy as np
 from langchain_chroma import Chroma
+from langchain_core.documents import Document
 from langchain_core.vectorstores.utils import maximal_marginal_relevance
 
 from src.config import settings
@@ -37,26 +38,44 @@ def _get_store() -> Chroma:
     return open_vectorstore(_get_embeddings(), settings.CHROMA_DIR, settings.COLLECTION_NAME, create=False)
 
 
+ALLOWED_ROLES = frozenset({settings.DEFAULT_ROLE, settings.ADMIN_ROLE})
+
+
 def _role_filter(role: str) -> dict | None:
-    """Admins see everything. Any other role, known or not, sees unrestricted chunks only."""
-    if role.strip().lower() == settings.ADMIN_ROLE:
-        return None
-    return UNRESTRICTED_FILTER
+    """Admins see everything, the default role sees unrestricted chunks only.
+
+    Exact match, no strip or lower, same rule as pipeline.py (SPEC.md 6.2 rule 8).
+    """
+    if role not in ALLOWED_ROLES:
+        # The value is not echoed: it is user input.
+        raise ValueError(f"Unknown role. Use one of: {', '.join(sorted(ALLOWED_ROLES))}.")
+    return None if role == settings.ADMIN_ROLE else UNRESTRICTED_FILTER
+
+
+def search_scored(question_vector: list[float], role: str) -> list[tuple[Document, float]]:
+    """Up to CANDIDATES (document, cosine similarity) pairs the role may see, best first."""
+    # Despite its name, this Chroma method returns the cosine DISTANCE, not a relevance score.
+    # Verified against a manual cosine on 2026-12-02. Relevance = cosine similarity = 1 - distance.
+    candidates = _get_store().similarity_search_by_vector_with_relevance_scores(
+        question_vector, k=settings.CANDIDATES, filter=_role_filter(role)
+    )
+    return [(doc, 1.0 - distance) for doc, distance in candidates]
+
+
+def top_scores(question: str, role: str) -> list[float]:
+    """Cosine similarities of the visible candidates for a question, best first. For calibration only."""
+    return [score for _, score in search_scored(_get_embeddings().embed_query(question), role)]
 
 
 def retrieve(question: str, role: str, k: int) -> list[Chunk]:
     """Return up to k chunks the role may see, above the relevance threshold (SPEC.md, section 5)."""
     if k < 1:
         raise ValueError(f"k must be at least 1, got {k}.")
+    _role_filter(role)  # validates the role before any model or store is touched
 
     embeddings = _get_embeddings()
     question_vector = embeddings.embed_query(question)
-    # Despite its name, this Chroma method returns the cosine DISTANCE, not a relevance score.
-    # Verified against a manual cosine on 2026-12-02. Relevance = cosine similarity = 1 - distance.
-    candidates = _get_store().similarity_search_by_vector_with_relevance_scores(
-        question_vector, k=settings.CANDIDATES, filter=_role_filter(role)
-    )
-    scored = [(doc, 1.0 - distance) for doc, distance in candidates]
+    scored = search_scored(question_vector, role)
     relevant = [(doc, score) for doc, score in scored if score >= settings.RELEVANCE_THRESHOLD]
     if not relevant:
         return []

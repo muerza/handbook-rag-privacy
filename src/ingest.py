@@ -31,7 +31,10 @@ PAGE_BREAK = "\f"
 # SPEC.md 5, "Duplicate handling": a repeated run shorter than this is treated as normal text.
 MIN_REPEATED_BLOCK_WORDS = 20
 
-PREAMBLE_SECTION = "Preamble"
+# A "]." or "]" glued to the next "[" ("document].[Audit") would make the last copy of a repeated
+# block end with a different word than the first copy, so the collapse would stop one word early and
+# leave a stray tail. Splitting the glue gives every copy the same words.
+GLUED_BRACKET_PATTERN = re.compile(r"(?<=[.\]])(?=\[)")
 
 # "SECTION 3: COMPENSATION & BENEFITS (RESTRICTED ACCESS)". The title is the run of
 # uppercase words after the colon. It can cross a page break, which is why this runs
@@ -90,7 +93,7 @@ def tokenize_with_pages(pages: list[str]) -> tuple[list[str], list[int]]:
     words: list[str] = []
     word_pages: list[int] = []
     for page_number, page_text in enumerate(pages, start=1):
-        page_words = page_text.split()
+        page_words = GLUED_BRACKET_PATTERN.sub(" ", page_text).split()
         words.extend(page_words)
         word_pages.extend([page_number] * len(page_words))
     return words, word_pages
@@ -131,16 +134,53 @@ def collapse_repeated_blocks(words: list[str], word_pages: list[int]) -> tuple[l
 
 
 def _find_sections(text: str) -> list[_Section]:
-    """Split the joined text into sections by their headers."""
+    """Split the joined text into sections by their headers.
+
+    Text before the first header (the handbook title) joins the first section, so it is
+    not a 64-character chunk of its own. Text with no header at all is one unrestricted section.
+    """
     headers = list(SECTION_HEADER_PATTERN.finditer(text))
-    first_start = headers[0].start() if headers else len(text)
-    sections = [_Section(PREAMBLE_SECTION, False, 0, first_start)]
+    if not headers:
+        return [_Section("Document", False, 0, len(text))]
+    sections = []
     for position, header in enumerate(headers):
         number, title = header.group(1), header.group(2).strip()
+        start = 0 if position == 0 else header.start()
         end = headers[position + 1].start() if position + 1 < len(headers) else len(text)
         restricted = number in settings.RESTRICTED_SECTION_NUMBERS or "RESTRICTED" in title.upper()
-        sections.append(_Section(f"Section {number}: {title}", restricted, header.start(), end))
+        sections.append(_Section(f"Section {number}: {title}", restricted, start, end))
     return sections
+
+
+def make_splitter() -> RecursiveCharacterTextSplitter:
+    """The one splitter used for chunks and for the summary (same size and overlap)."""
+    return RecursiveCharacterTextSplitter(
+        chunk_size=settings.CHUNK_SIZE,
+        chunk_overlap=settings.CHUNK_OVERLAP,
+        add_start_index=True,
+    )
+
+
+def section_text(pages: list[str], number: int, collapse: bool) -> str:
+    """Redacted text of one section, with or without the repeat collapse. For the summary demo."""
+    words, word_pages = tokenize_with_pages(redact_joined_pages(pages))
+    if collapse:
+        words, word_pages = collapse_repeated_blocks(words, word_pages)
+    text = " ".join(words)
+    prefix = f"Section {number}:"
+    for section in _find_sections(text):
+        if section.label.startswith(prefix):
+            return text[section.start : section.end]
+    raise ValueError(f"Section {number} not found in the text. Check the PDF.")
+
+
+def section_start_page(pages: list[str], number: int) -> int:
+    """1-based page where "SECTION <number>:" starts. Matches on words: raw page text has newlines between them."""
+    words, word_pages = tokenize_with_pages(redact_joined_pages(pages))
+    for index in range(len(words) - 1):
+        if words[index] == "SECTION" and words[index + 1] == f"{number}:":
+            return word_pages[index]
+    raise ValueError(f"Section {number} not found in the text. Check the PDF.")
 
 
 def _normalized_hash(text: str) -> str:
@@ -161,11 +201,7 @@ def build_chunks(pages: list[str]) -> list[ChunkRecord]:
         word_starts.append(offset)
         offset += len(word) + 1
 
-    splitter = RecursiveCharacterTextSplitter(
-        chunk_size=settings.CHUNK_SIZE,
-        chunk_overlap=settings.CHUNK_OVERLAP,
-        add_start_index=True,
-    )
+    splitter = make_splitter()
     seen_hashes: set[str] = set()
     records: list[ChunkRecord] = []
     for section in _find_sections(text):
