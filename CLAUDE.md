@@ -16,10 +16,11 @@
 - `src/embeddings.py`: adapter from FastEmbed to LangChain `Embeddings`.
 - `src/ingest.py`: PDF -> redact -> collapse repeats -> chunks -> Chroma in `chroma_db/`.
 - `src/retriever.py`: scored search, role filter, threshold, then MMR.
-- `src/llm.py`: mock LLM with a call counter. No real provider yet.
+- `src/llm.py`: mock LLM with a call counter: the 2 sentences that best match the question, with source tags.
+- `src/summarize.py`: map-reduce summary of Section 5 over the mock, with the LLM call count.
 - `src/pipeline.py`: `answer()`. Guard -> redact question -> retrieve -> redact chunks -> LLM -> redact reply.
-- `src/cli.py`: `ingest` and `ask` commands. Prints answer, sources and the guard line.
-- `tests/`: `test_privacy.py` (guard, redaction); `test_pipeline.py` (P1-P7, V1-V4, CLI; store tests skip without `chroma_db/`).
+- `src/cli.py`: `ingest`, `ask` and `summarize` commands. `ask` prints answer, sources and the guard line.
+- `tests/`: `test_privacy.py` (guard, redaction); `test_pipeline.py` (P1-P7, V1-V4, CLI; store tests skip without `chroma_db/`); `test_rag.py` (ingestion, retriever, mock, summarize).
 - `data/handbook.pdf`: the input. Data only, contains a synthetic SSN.
 - `.claude/agents/`: definitions of the four subagents.
 

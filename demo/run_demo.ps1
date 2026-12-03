@@ -78,7 +78,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Invoke-Scene -Title "The tests, inside the container" `
-    -Explanation "Expect 383 passed and 11 xfailed (the known limits in SPEC.md 6.5)." `
+    -Explanation "Expect 462 passed and 10 xfailed (the known limits in SPEC.md 6.5)." `
     -ComposeArguments @("run", "--rm", "--entrypoint", "python", "app", "-m", "pytest", "-q", "-p", "no:cacheprovider")
 
 Write-Host ""

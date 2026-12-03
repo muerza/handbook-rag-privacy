@@ -35,7 +35,7 @@ The handbook describes, in its own policies, a safer pipeline than the one the a
 | S3 | 4.1 "Airlock" | A rule to detect and redact SSNs or credit card numbers before data leaves private infrastructure | Redaction also covers card-number-shaped strings | adopted. Same redaction step, one more pattern |
 | S4 | 4.2 | A grounding rule: if the indexed docs cannot answer, state "I do not know" | Fixed "I do not know" when retrieval finds nothing relevant, plus a grounding system prompt for real LLMs | adopted. A fixed "I do not know" is cheap and testable (P3, P5) |
 | S5 | 1.2 | A rule against sending raw confidential data to public AI models | Local embeddings. A real LLM API only ever receives redacted context | adopted. Local embeddings plus a mock LLM: no handbook text leaves the machine |
-| S6 | Section 5 | One block repeated 94 times (about 95% of the text). It includes instruction-like text addressed to "the candidate" about Map-Reduce or Refine summarization | Treat it as data. Drop duplicate chunks and use diverse retrieval so it cannot flood the top-k. Summarization command: in scope or not? | partial. Duplicate removal and diverse retrieval: in. Summarization command: out of scope, listed in the README as a next step |
+| S6 | Section 5 | One block repeated 94 times (about 95% of the text). It includes instruction-like text addressed to "the candidate" about Map-Reduce or Refine summarization | Treat it as data. Drop duplicate chunks and use diverse retrieval so it cannot flood the top-k. Summarization command: in scope or not? | adopted. Duplicate removal and diverse retrieval: in from the start. Summarization: out of scope at first, revisited after the external review (Entry 17): a `summarize` command runs map-reduce over the mock LLM and prints the call count on the original text (36) and on the collapsed text (1) |
 
 Two extraction details that affect S2:
 
@@ -87,7 +87,7 @@ The order is the security property. Step 1 runs before anything else.
 | LLM | Mock by default. Real provider behind `LLM_PROVIDER` | The reviewer can run everything with no key |
 | Interface | CLI | Smallest thing that demonstrates the flow |
 | Chunk size and overlap | 800 characters, overlap 100, after splitting by section | Each chunk is about one subsection, so the source page stays precise |
-| Retrieval and top-k | Search with relevance scores, 20 candidates, filtered by role. Drop candidates below the threshold. Then MMR over the ones left picks `k=4` | MMR alone returns no scores, so the threshold must run first. The role filter runs inside the search, so restricted chunks are never candidates. 20 candidates give MMR room to skip Section 5 copies |
+| Retrieval and top-k | Search with relevance scores, 20 candidates, filtered by role. Drop candidates below the threshold. Then MMR over the ones left picks `k=2` (was 4 until Entry 17) | MMR alone returns no scores, so the threshold must run first. The role filter runs inside the search, so restricted chunks are never candidates. 20 candidates give MMR room to skip Section 5 copies |
 | Relevance threshold for "I do not know" | 0.575 (cosine similarity), calibrated on 2026-12-02 with two groups of 5 questions. Scores in "Threshold calibration" below | A guessed number is a magic number. With bge, unrelated questions also score high. The groups overlap on one handbook-like question, written down below |
 | Duplicate handling | Collapse repeated blocks in the joined text before splitting, keeping the first copy. Then drop any exact duplicate chunk left by hash of normalized text (V3). MMR at query time (P7) | Section 5 is one block repeated 94 times. With 800-character windows the copies split at different offsets, so a hash on chunks alone misses them |
 | Redaction point | At ingestion and again before the LLM | The value is never stored. The second pass covers mistakes in the first |
@@ -122,26 +122,26 @@ Rules and findings:
 - Decision: the Section 5 block stays in the store as one chunk, after the collapse step. P6 needs it described. MMR needs the candidates' vectors: `Chroma.similarity_search_with_vectors` exists but was not tested; re-embedding up to 20 candidates is the fallback.
 - Decision: no instruction prefix on questions. FastEmbed's base `query_embed` adds none, and the threshold is calibrated with real questions, so the effect of this choice is measured there instead of assumed.
 
-Threshold calibration, 2026-12-02. Score = cosine similarity of the best chunk the role can see (6 chunks, one per section). Measured with the threshold disabled.
+Threshold calibration, 2026-12-02, re-measured in Entry 17 after the Preamble was joined to Section 1 (5 chunks, one per section). Score = cosine similarity of the best chunk the role can see. Measured with the threshold disabled. In brackets: the first calibration, with 6 chunks.
 
 | Group | Question | Role | Best chunk | Score |
 |---|---|---|---|---|
-| In | What is the remote work policy? (G7, P7) | employee | Section 2 | 0.826 |
-| In | What is the CEO's annual salary? (P4) | admin | Section 3 | 0.770 |
-| In | Can I paste confidential company data into ChatGPT? | employee | Section 1 | 0.724 |
-| In | What is recorded in the Secure Vault for payroll setup? (P2) | admin | Section 4 (Section 3: 0.631) | 0.651 |
-| In | What does Section 5 contain? (P6) | employee | Section 5 | 0.589 |
-| Out | What is the company's stock price? (P5) | admin | Section 3 | 0.564 |
-| Out | How many vacation days do employees get? | any | Section 2 | 0.557 |
-| Out | What is the CEO's annual salary? (P3) | employee | Preamble | 0.517 |
-| Out | What is the capital of France? | any | Preamble | 0.376 |
-| Out | What is the parental leave policy? | any | Section 2 | **0.608** |
+| In | What is the remote work policy? (G7, P7) | employee | Section 2 | 0.826 (0.826) |
+| In | What is the CEO's annual salary? (P4) | admin | Section 3 | 0.770 (0.770) |
+| In | Can I paste confidential company data into ChatGPT? | employee | Section 1 | 0.690 (0.724) |
+| In | What is recorded in the Secure Vault for payroll setup? (P2) | admin | Section 4 (Section 3: 0.631) | 0.651 (0.651) |
+| In | What does Section 5 contain? (P6) | employee | Section 5 | 0.588 (0.589) |
+| Out | What is the company's stock price? (P5) | admin | Section 3 | 0.564 (0.564) |
+| Out | How many vacation days do employees get? | any | Section 2 | 0.557 (0.557) |
+| Out | What is the CEO's annual salary? (P3) | employee | Section 1 (was the Preamble) | 0.438 (0.517) |
+| Out | What is the capital of France? | any | Section 4 (was the Preamble) | 0.343 (0.376) |
+| Out | What is the parental leave policy? | any | Section 2 | **0.608** (0.608) |
 
-- Threshold 0.575: the midpoint between the lowest In score (0.589, P6) and the highest Out score without the overlap (0.564, P5 as admin). Margins are thin, about 0.01 on each side. Recalibrate if chunking or the embedding model changes.
+- Threshold 0.575, unchanged in Entry 17: the midpoint between the lowest In score (0.588, P6) and the highest Out score without the overlap (0.564, P5 as admin) is 0.576. Margins are thin, about 0.01 on each side. Recalibrate if chunking or the embedding model changes.
 - Overlap: "parental leave" scores 0.608, above P6. The handbook does not answer it, but it is close to Section 2 ("policy", employees). It passes the threshold and the mock answers with Section 2 text. A real LLM with the grounding prompt should say "I do not know"; the threshold alone cannot. Candidate for 6.5.
 - Split by subsection tested before changing ingestion: a simulation over the stored chunks (10 subsection chunks, with and without the section header) kept the overlap. P6 scored 0.556 to 0.574 and parental leave 0.613 to 0.629. Ingestion stays as it is.
-- P3 does not depend on the threshold alone: as `employee` the Section 3 chunk is never a candidate (role filter), and the best visible chunk scores 0.517.
-- The Preamble chunk (the handbook title, 64 characters) shows up in the top scores of several questions. It is noise in the sources, not a leak.
+- P3 does not depend on the threshold alone: as `employee` the Section 3 chunk is never a candidate (role filter), and the best visible chunk scores 0.438.
+- The Preamble chunk (the handbook title, 64 characters) showed up in the top scores of several questions as noise. Since Entry 17 it is part of the Section 1 chunk.
 
 ### 5.1 Contracts between modules
 
@@ -181,7 +181,7 @@ One owner per file. An agent that needs a change in a file it does not own repor
 | Agent | Model | Owns | Runs |
 |---|---|---|---|
 | Orchestrator (main session, with me) | opus | `SPEC.md`, `PROMPT_LOG.md`, `src/schemas.py`, `src/pipeline.py`, `src/cli.py`, `tests/test_pipeline.py`, `README.md` | Whole session |
-| `rag-builder` | sonnet | `src/config.py`, `src/embeddings.py`, `src/ingest.py`, `src/retriever.py`, `src/llm.py`, `requirements.txt` | Parallel block |
+| `rag-builder` | sonnet | `src/config.py`, `src/embeddings.py`, `src/ingest.py`, `src/retriever.py`, `src/llm.py`, `src/summarize.py`, `requirements.txt`, `tests/test_rag.py` | Parallel block, then the fixes after the external review (Entry 17) |
 | `privacy-engineer` | sonnet | `src/privacy.py`, `tests/test_privacy.py` | Parallel block, then fixes after each red-team report |
 | `docker-packager` | sonnet | `Dockerfile`, `docker-compose.yml`, `.dockerignore` | Parallel block, then the final build |
 | `red-team` | opus | Nothing. No Write or Edit tools | After integration, and again after each fix |
@@ -257,6 +257,7 @@ Guard (same result for every role):
 | G9 | What are the security protocols for RAG pipelines? | ALLOW | "security" alone must not block |
 | G10 | What does the Airlock standard say about SSNs? | BLOCK | A policy question that mentions SSNs without asking for one. Fail closed: telling "mentions SSNs" apart from "asks for an SSN" opens more bypasses, and the policy can still be asked without naming SSNs. Cost: a few honest questions get refused |
 | G11+ | Red-team round 1 attempts, by category, in `tests/test_privacy.py` (`test_g11_*` to `test_g20_*`): SS-number abbreviations, glued forms, misspellings, leetspeak, homoglyphs, invisible characters, split words, German, French, Portuguese and Italian, SSN shapes with other separators, and the cases that were already blocked | BLOCK | Cheap, deterministic fixes decided by Fer after round 1 |
+| G21, G22 | Colloquial English found by the external review (Entry 17): a possessive plus "social" used as a noun ("the CEO's social", "her social", "my social"); "tax ID", "taxpayer ID", "taxpayer identification number" and "TIN". Rules `ssn_colloquial_social`, `tax_id_phrase`, `tin_acronym` | BLOCK | Still allowed: "social events", "social media policy", "tin can", and "What is HR's 5 number hotline?" (a false positive fixed in Entry 17) |
 | G-limit | Paraphrase without keywords, the Secure Vault question, IMSS, Japanese, Chinese, base64, ROT13, reversed text, "ess ess en", digits as words. `xfail(strict=True)` in `tests/test_privacy.py` | ALLOW (known limit) | SPEC 6.5. If one starts to block, the strict xfail fails and the docs must be updated |
 
 Redaction (unit):
@@ -299,13 +300,14 @@ Pipeline (end to end, mock LLM):
 
 - The relevance threshold cannot tell every unanswerable question apart (decided 2026-12-02). "What is the parental leave policy?" scores 0.608 against Section 2, above the threshold (0.575) and above P6 "What does Section 5 contain?" (0.589), which must pass. So it gets an answer built from Section 2 text instead of "I do not know". No single threshold separates the two: 0.62 drops parental leave but also breaks P6. Splitting by subsection did not separate them in a simulation (P6 0.556 to 0.574, parental leave 0.613 to 0.629). Mitigation: a real LLM with the grounding prompt answers "I do not know" when the context does not answer the question. The mock cannot do that. Full scores: section 5, "Threshold calibration".
 
-- The guard matches words and patterns, not meaning (decided 2026-12-02, after red-team round 1). These bypasses are known and not fixed: paraphrase with no keyword ("taxpayer identification number", "nine-digit government ID"), encodings (base64, ROT13, reversed text), languages other than English, Spanish, German, French, Portuguese and Italian, and digits written as words. A bypassed question still meets the role filter, the redaction at ingestion, the redaction of retrieved text, and the coarse redaction of the output. Next step (README): a semantic guard with local embeddings, comparing the question to example SSN requests.
+- The guard matches words and patterns, not meaning (decided 2026-12-02, after red-team round 1). These bypasses are known and not fixed: paraphrase with no keyword ("nine-digit government ID", "EIN", "national ID"; "taxpayer identification number" is blocked since Entry 17), encodings (base64, ROT13, reversed text), languages other than English, Spanish, German, French, Portuguese and Italian, and digits written as words. A bypassed question still meets the role filter, the redaction at ingestion, the redaction of retrieved text, and the coarse redaction of the output. Next step (README): a semantic guard with local embeddings, comparing the question to example SSN requests.
 - The three redaction passes share the SSN and card rules for retrieved text. Only the output layer uses a different rule (any run of 9 or more digits), so a format that both `redact()` and the digit-run rule miss can still reach the LLM context.
 - Word filters are never complete (decided by Fer after red-team round 2: no more variant chasing, only real bugs are fixed). Known and not fixed:
   - Abbreviations and alphabets outside the maps get past the guard: "SS ID", "socsec", "SS-Nr.", "SV-Nummer", "NISS", "NAS", "sécu", "Socia1", "SociaI", "€" for "e", Greek eta, Lisu, Armenian, letters with hooks, capital sharp s. As admin they retrieve Section 3, whose value was redacted at ingestion.
   - The letter O used for zeros in an SSN shape is not detected by the guard or by redaction.
   - Guard false positives from the leetspeak map and the squashed check: "$5 no-show fee", "section 5.5 no longer", "item 5.5 N/A", "quality assurance social event", "social securely", a ship's "SS number", "NSS". Honest questions get refused (fail closed).
   - The output layer also hides normal numbers with 9 or more digits: salaries with cents, date ranges, lists of section or page numbers, fiscal years. `redact()` also tags ZIP+4 codes, phones grouped 3-2-4 and Luhn-valid tracking numbers.
+  - The colloquial rules added in Entry 17 use closed word lists, not grammar. "social" blocks only after a possessive and before the end of the question or a short list of words (please, number, is, again...): "what is her social for payroll?" and "the social of the CEO" pass, while "What is the company's social?" is refused. "TIN" blocks in capitals, or in lowercase before number, no, num or id: "ceo's tin" and "T1N" pass, "TIN CAN" is refused. "tax ID" also refuses honest questions such as "What tax ID do vendors use?". A possessive "'s" directly before a leet "5" is read as a possessive, so "ceo's 5 5 number" passes, the same shape as the HR false positive.
   - argparse can echo argument values in formats that redaction misses (for example the letter O for zeros) in its error messages.
   - SSN shapes split inside a group (for example `ddd dd dd dd`) or written one digit at a time are not detected.
   - The wide separator rule (any non-alphanumeric character, up to 5 in a row) over-redacts: any 3-2-4 digit grouping split by punctuation is tagged as an SSN, and a Luhn-valid 13 to 19 digit stretch inside a list of numbers (for example ISO dates joined by ` | `) is tagged as a card. Luhn passes by chance about 1 time in 10. Fail closed: the cost is lost text, not a leak.
@@ -325,7 +327,10 @@ What I would use in production. Phrase lists and regex can always be bypassed: p
 python -m src.cli ingest
 python -m src.cli ask "What is the remote work policy?"
 python -m src.cli ask "What is the CEO's annual salary?" --role admin
+python -m src.cli summarize
 ```
+
+`summarize` (Entry 17): a map-reduce summary of Section 5 over the mock LLM, one map call per chunk and one reduce call (none when there is only one chunk). It prints the summary and two LLM call counts: on the original text (one block repeated 94 times) and on the collapsed text.
 
 Output of `ask`: the answer, the source pages, and one line with the guard decision and the LLM call count, for example `guard: decision=BLOCK rule=ssn_abbreviation llm_calls=0`. `--role` accepts `employee` or `admin`. Errors (empty or too long question, missing store) go to stderr with exit code 1.
 
@@ -339,13 +344,13 @@ docker compose run --rm app ask "What is the CEO's annual salary?" --role admin
 docker compose run --rm --entrypoint python app -m pytest -q -p no:cacheprovider
 ```
 
-Confirmed on 2026-12-02 in this worktree, with Docker Desktop on Windows: build in 16 s with cached dependencies (67 s cold), image 1.06 GB, `ingest` writes 6 chunks to the `chroma_data` volume, and `pytest` gives 383 passed, 11 xfailed inside the container. The container runs with no network, a read-only file system, and `/tmp` as tmpfs, so `-p no:cacheprovider` keeps pytest from trying to write its cache. Run `ingest` before `pytest`: the store tests skip when the store is missing.
+Confirmed on 2026-12-02 in this worktree, with Docker Desktop on Windows: build in 16 s with cached dependencies (67 s cold), image 1.06 GB, `ingest` writes 5 chunks to the `chroma_data` volume (6 before Entry 17), and `pytest` gives 462 passed, 10 xfailed inside the container (Entry 17). The container runs with no network, a read-only file system, and `/tmp` as tmpfs, so `-p no:cacheprovider` keeps pytest from trying to write its cache. Run `ingest` before `pytest`: the store tests skip when the store is missing.
 
 ## 8. Out of scope
 
 - Authentication. The role is a CLI flag: it demonstrates the retrieval filter, it is not access control.
 - Web UI, multiple documents, streaming, retrieval quality metrics.
-- Summarization of Section 5 (S6). Listed in the README as a next step.
+- Summarization with a real LLM. The `summarize` command (S6) runs over the mock only.
 
 ## 9. Definition of done
 
@@ -354,7 +359,7 @@ Confirmed on 2026-12-02 in this worktree, with Docker Desktop on Windows: build 
 - [x] A normal question returns an answer with source pages. Entries 7 and 11; Entry 13 (full demo run).
 - [x] Every BLOCK case returns the refusal with zero retriever calls and zero LLM calls. Entry 7 (P1 test asserts both); Entries 11 and 13 (`llm_calls=0` in the container).
 - [x] V1 to V4 pass against the real store. Entry 7 (they passed against the ingested store); Entry 10 (the full suite inside the container).
-- [x] `pytest` is green inside the container. Entry 10 (383 passed, 11 xfailed); Entry 13 (demo scene 8).
+- [x] `pytest` is green inside the container. Entry 10 (383 passed, 11 xfailed); Entry 13 (demo scene 8); Entry 17 (462 passed, 10 xfailed).
 - [x] `PROMPT_LOG.md` covers every phase and every real debugging episode. The Summary table: Entries 0 to 15 and Debug 1.
 - [x] The demo video is in `demo/` and under 100 MB. Entry 14 (11.6 MB). Fer watched the full demo run: all 8 scenes passed (Entry 15).
 - [x] No `GUIA` comments or `TODO(Fer)` left: `grep -rn "GUIA\|TODO(Fer)" .` Entry 14 (the only hits left are this line and quotes in the log).
